@@ -1,0 +1,193 @@
+<script setup>
+import { computed } from 'vue'
+
+const props = defineProps({ task: Object })
+
+const report = computed(() => props.task?.result?.report)
+const scanResults = computed(() => report.value?.scan_results)
+const novaAnalysis = computed(() => report.value?.nova_analysis)
+const scanType = computed(() => props.task?.result?.scan_type || props.task?.scan_type)
+
+// Compute overall risk from nova analysis
+const riskSummary = computed(() => {
+  const na = novaAnalysis.value
+  if (!na) return null
+  // nova_analysis can be a dict keyed by target name, or a list
+  let findings = []
+  if (Array.isArray(na)) {
+    findings = na.flatMap(item => item.findings || item.matches || [])
+  } else if (typeof na === 'object') {
+    findings = Object.values(na).flatMap(v =>
+      Array.isArray(v) ? v : (v?.findings || v?.matches || [])
+    )
+  }
+  const high = findings.filter(f => (f.severity || f.level || '').toLowerCase() === 'high').length
+  const medium = findings.filter(f => (f.severity || f.level || '').toLowerCase() === 'medium').length
+  const low = findings.filter(f => (f.severity || f.level || '').toLowerCase() === 'low').length
+  const info = findings.length - high - medium - low
+  return { high, medium, low, info, total: findings.length, findings }
+})
+
+// Skills scan: security_flags
+const securityFlags = computed(() => scanResults.value?.security_flags || [])
+const skills = computed(() => scanResults.value?.skills || [])
+
+// MCP scan: tools/prompts
+const tools = computed(() => scanResults.value?.tools || [])
+const prompts = computed(() => scanResults.value?.prompts || [])
+
+function severityType(sev) {
+  const s = (sev || '').toLowerCase()
+  if (s === 'high' || s === 'critical') return 'danger'
+  if (s === 'medium') return 'warning'
+  if (s === 'low') return 'info'
+  return ''
+}
+
+function downloadJson() {
+  const blob = new Blob([JSON.stringify(report.value, null, 2)], { type: 'application/json' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = `scan_report_${props.task.task_id.slice(0, 8)}.json`
+  a.click()
+}
+</script>
+
+<template>
+  <div class="report-view">
+    <!-- Header -->
+    <el-row :gutter="16" class="summary-row">
+      <el-col :span="6">
+        <el-statistic title="扫描类型" :value="scanType?.toUpperCase()" />
+      </el-col>
+      <el-col :span="6">
+        <el-statistic title="文件名" :value="task.filename" />
+      </el-col>
+      <el-col :span="6">
+        <el-statistic title="完成时间" :value="task.finished_at?.slice(0,19).replace('T',' ') || '-'" />
+      </el-col>
+      <el-col :span="6">
+        <el-statistic title="发现总数" :value="riskSummary?.total ?? securityFlags.length" />
+      </el-col>
+    </el-row>
+
+    <!-- Risk badges -->
+    <div v-if="riskSummary" class="risk-badges">
+      <el-tag v-if="riskSummary.high > 0"    type="danger"  size="large" effect="dark">高危 {{ riskSummary.high }}</el-tag>
+      <el-tag v-if="riskSummary.medium > 0"  type="warning" size="large" effect="dark">中危 {{ riskSummary.medium }}</el-tag>
+      <el-tag v-if="riskSummary.low > 0"     type="info"    size="large" effect="dark">低危 {{ riskSummary.low }}</el-tag>
+      <el-tag v-if="riskSummary.info > 0"    size="large">提示 {{ riskSummary.info }}</el-tag>
+      <el-tag v-if="riskSummary.total === 0" type="success" size="large" effect="dark">未发现安全问题</el-tag>
+    </div>
+
+    <!-- NOVA Findings -->
+    <el-card v-if="riskSummary?.findings?.length" shadow="never" class="section-card">
+      <template #header><b>NOVA 安全规则发现</b></template>
+      <el-collapse>
+        <el-collapse-item
+          v-for="(f, i) in riskSummary.findings"
+          :key="i"
+          :name="i"
+        >
+          <template #title>
+            <el-tag :type="severityType(f.severity || f.level)" size="small" style="margin-right:8px">
+              {{ (f.severity || f.level || 'INFO').toUpperCase() }}
+            </el-tag>
+            <span>{{ f.rule_name || f.name || f.pattern || '发现项 ' + (i+1) }}</span>
+          </template>
+          <el-descriptions :column="1" border size="small">
+            <el-descriptions-item v-if="f.description" label="描述">{{ f.description }}</el-descriptions-item>
+            <el-descriptions-item v-if="f.match || f.matched_text" label="匹配内容">
+              <code>{{ f.match || f.matched_text }}</code>
+            </el-descriptions-item>
+            <el-descriptions-item v-if="f.file || f.location" label="位置">{{ f.file || f.location }}</el-descriptions-item>
+            <el-descriptions-item v-if="f.remediation || f.fix" label="修复建议">{{ f.remediation || f.fix }}</el-descriptions-item>
+          </el-descriptions>
+        </el-collapse-item>
+      </el-collapse>
+    </el-card>
+
+    <!-- Skills security flags -->
+    <el-card v-if="securityFlags.length" shadow="never" class="section-card">
+      <template #header><b>Skills 安全标记</b></template>
+      <el-table :data="securityFlags" stripe>
+        <el-table-column prop="skill" label="Skill" min-width="120" />
+        <el-table-column prop="file" label="文件" min-width="160" />
+        <el-table-column prop="pattern" label="可疑模式" min-width="200" />
+        <el-table-column prop="line" label="行号" width="80" />
+      </el-table>
+    </el-card>
+
+    <!-- Skills overview -->
+    <el-card v-if="skills.length" shadow="never" class="section-card">
+      <template #header><b>Skills 概览（{{ skills.length }}）</b></template>
+      <el-table :data="skills" stripe>
+        <el-table-column prop="name" label="名称" min-width="140" />
+        <el-table-column prop="author" label="作者" min-width="100" />
+        <el-table-column prop="version" label="版本" width="80" />
+        <el-table-column prop="license" label="许可证" min-width="100" />
+        <el-table-column label="脚本数" width="80">
+          <template #default="{ row }">{{ row.scripts?.length || 0 }}</template>
+        </el-table-column>
+      </el-table>
+    </el-card>
+
+    <!-- MCP tools -->
+    <el-card v-if="tools.length" shadow="never" class="section-card">
+      <template #header><b>MCP Tools（{{ tools.length }}）</b></template>
+      <el-collapse>
+        <el-collapse-item v-for="(t, i) in tools" :key="i" :name="i">
+          <template #title>
+            <el-tag :type="t.complexity === 'complex' ? 'danger' : t.complexity === 'moderate' ? 'warning' : 'success'" size="small" style="margin-right:8px">
+              {{ t.complexity }}
+            </el-tag>
+            {{ t.name }}
+          </template>
+          <p style="color:#666">{{ t.description }}</p>
+          <el-tag v-for="p in (t.parameters||[])" :key="p.name" size="small" style="margin:2px">
+            {{ p.name }}: {{ p.type }}{{ p.required ? ' *' : '' }}
+          </el-tag>
+        </el-collapse-item>
+      </el-collapse>
+    </el-card>
+
+    <!-- MCP prompts -->
+    <el-card v-if="prompts.length" shadow="never" class="section-card">
+      <template #header><b>MCP Prompts（{{ prompts.length }}）</b></template>
+      <el-table :data="prompts" stripe>
+        <el-table-column prop="name" label="名称" min-width="140" />
+        <el-table-column prop="description" label="描述" min-width="240" />
+      </el-table>
+    </el-card>
+
+    <!-- Raw error -->
+    <el-alert v-if="task.status === 'failed'" :title="'扫描失败: ' + task.error" type="error" show-icon />
+
+    <!-- Download -->
+    <div class="download-bar">
+      <el-button type="primary" :icon="'Download'" @click="downloadJson" :disabled="!report">
+        下载 JSON 报告
+      </el-button>
+    </div>
+
+    <!-- Raw JSON fallback -->
+    <el-card shadow="never" class="section-card">
+      <template #header>
+        <b>原始数据</b>
+        <el-tag size="small" style="margin-left:8px">{{ task.status }}</el-tag>
+      </template>
+      <el-scrollbar max-height="300px">
+        <pre class="raw-json">{{ JSON.stringify(report || task.result, null, 2) }}</pre>
+      </el-scrollbar>
+    </el-card>
+  </div>
+</template>
+
+<style scoped>
+.report-view { padding: 8px; }
+.summary-row { margin-bottom: 20px; }
+.risk-badges { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
+.section-card { margin-bottom: 16px; }
+.download-bar { margin: 16px 0; }
+.raw-json { font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+</style>

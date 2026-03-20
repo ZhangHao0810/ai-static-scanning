@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+env/
+
+# Secrets - NEVER commit these
+scan-web/backend/.env
+
+# Node / Frontend
+node_modules/
+scan-web/frontend/dist/
+scan-web/frontend/.vite/
+
+# nova-proximity virtual env / cache
+nova-proximity/__pycache__/
+nova-proximity/lib/__pycache__/
+
+# Generated scan reports (temporary output files)
+nova-proximity/skill_scan_*.json
+nova-proximity/novaprox_scan_*.json
+nova-proximity/skill_scan_*.md
+nova-proximity/novaprox_scan_*.md
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp

@@ -1,0 +1,3 @@
+[submodule "nova-proximity"]
+	path = nova-proximity
+	url = https://github.com/Nova-Hunting/nova-proximity.git
