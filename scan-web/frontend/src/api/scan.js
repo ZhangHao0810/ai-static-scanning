@@ -12,6 +12,13 @@ export async function submitScan(type, file, useLlm = true) {
   return data
 }
 
+export async function submitPromptText(text) {
+  const form = new FormData()
+  form.append('text', text)
+  const { data } = await http.post('/api/scan/prompt-text', form)
+  return data  // 直接返回含 task_id + status=completed 的结果（同步完成）
+}
+
 export async function getTask(taskId) {
   const { data } = await http.get(`/api/task/${taskId}`)
   return data

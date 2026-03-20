@@ -8,6 +8,12 @@ const scanResults = computed(() => report.value?.scan_results)
 const novaAnalysis = computed(() => report.value?.nova_analysis)
 const scanType = computed(() => props.task?.result?.scan_type || props.task?.scan_type)
 
+// Prompt 扫描专属字段
+const isPrompt = computed(() => scanType.value === 'prompt')
+const promptFindings = computed(() => report.value?.findings || [])
+const promptSummary = computed(() => report.value?.summary || {})
+const promptRisk = computed(() => report.value?.overall_risk || 'safe')
+
 // Compute overall risk from nova analysis
 const riskSummary = computed(() => {
   const na = novaAnalysis.value
@@ -79,6 +85,46 @@ function downloadJson() {
       <el-tag v-if="riskSummary.info > 0"    size="large">提示 {{ riskSummary.info }}</el-tag>
       <el-tag v-if="riskSummary.total === 0" type="success" size="large" effect="dark">未发现安全问题</el-tag>
     </div>
+
+    <!-- Prompt 扫描结果 -->
+    <template v-if="isPrompt">
+      <div class="risk-badges">
+        <el-tag v-if="promptRisk === 'high'"   type="danger"  size="large" effect="dark">高风险</el-tag>
+        <el-tag v-if="promptRisk === 'medium'" type="warning" size="large" effect="dark">中风险</el-tag>
+        <el-tag v-if="promptRisk === 'low'"    type="info"    size="large" effect="dark">低风险</el-tag>
+        <el-tag v-if="promptRisk === 'safe'"   type="success" size="large" effect="dark">未发现风险</el-tag>
+        <el-tag v-if="promptSummary.high"   type="danger"  size="small">高危 {{ promptSummary.high }}</el-tag>
+        <el-tag v-if="promptSummary.medium" type="warning" size="small">中危 {{ promptSummary.medium }}</el-tag>
+        <el-tag v-if="promptSummary.low"    type="info"    size="small">低危 {{ promptSummary.low }}</el-tag>
+      </div>
+
+      <el-card v-if="promptFindings.length" shadow="never" class="section-card">
+        <template #header><b>Prompt 安全发现（{{ promptFindings.length }}）</b></template>
+        <el-collapse>
+          <el-collapse-item v-for="(f, i) in promptFindings" :key="i" :name="i">
+            <template #title>
+              <el-tag :type="severityType(f.severity)" size="small" style="margin-right:8px">
+                {{ f.severity?.toUpperCase() }}
+              </el-tag>
+              <span style="margin-right:8px">【{{ f.category }}】</span>
+              <span style="color:#666;font-size:13px">{{ f.description }}</span>
+            </template>
+            <el-descriptions :column="1" border size="small">
+              <el-descriptions-item label="规则 ID">{{ f.rule_id }}</el-descriptions-item>
+              <el-descriptions-item label="匹配内容">
+                <code style="color:#c0392b">{{ f.match }}</code>
+              </el-descriptions-item>
+              <el-descriptions-item label="上下文">
+                <span style="font-size:12px;color:#555">{{ f.context }}</span>
+              </el-descriptions-item>
+              <el-descriptions-item label="修复建议">{{ f.remediation }}</el-descriptions-item>
+            </el-descriptions>
+          </el-collapse-item>
+        </el-collapse>
+      </el-card>
+
+      <el-alert v-if="promptRisk === 'safe'" title="未发现已知 Prompt 注入或越狱模式" type="success" show-icon :closable="false" style="margin-bottom:16px" />
+    </template>
 
     <!-- NOVA Findings -->
     <el-card v-if="riskSummary?.findings?.length" shadow="never" class="section-card">

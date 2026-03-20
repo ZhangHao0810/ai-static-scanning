@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 
 import config
 import scanner
+import prompt_scanner
 from models import ScanTask, ScanType, TaskStatus
 
 app = FastAPI(title="AI 安全静态扫描平台", version="1.0.0")
@@ -57,17 +58,43 @@ async def _run_task(task: ScanTask, file_bytes: bytes, use_llm: bool):
     task.result = result
 
 
+def _run_prompt_task(task: ScanTask, text: str):
+    """Prompt 扫描：同步规则匹配，无需子进程。"""
+    task.status = TaskStatus.running
+    try:
+        report = prompt_scanner.scan_prompt(text)
+        task.status = TaskStatus.completed
+        task.result = {"scan_type": "prompt", "report": report}
+    except Exception as e:
+        task.status = TaskStatus.failed
+        task.error = str(e)
+    task.finished_at = datetime.utcnow().isoformat()
+
+
+@app.post("/api/scan/prompt-text", summary="直接粘贴 Prompt 文本并扫描")
+async def scan_prompt_text(
+    text: str = Form(..., description="Prompt 文本内容"),
+):
+    if not text.strip():
+        raise HTTPException(400, "文本内容不能为空")
+    if len(text) > 200_000:
+        raise HTTPException(413, "文本过长（上限 200,000 字符）")
+    task = _new_task(ScanType.prompt, "pasted_prompt.txt")
+    _run_prompt_task(task, text)   # 同步，毫秒级完成
+    return {"task_id": task.task_id, "status": task.status, "message": "扫描完成"}
+
+
 @app.post("/api/scan/prompt", summary="上传 Prompt 文本文件并扫描")
 async def scan_prompt(
     file: UploadFile = File(..., description="Prompt 文本文件 (.txt / .md)"),
-    use_llm: bool = Form(True, description="是否启用 LLM 语义评估"),
 ):
     if file.size and file.size > config.MAX_UPLOAD_SIZE:
         raise HTTPException(413, "文件过大")
     data = await file.read()
+    text = data.decode("utf-8", errors="replace")
     task = _new_task(ScanType.prompt, file.filename or "prompt.txt")
-    asyncio.create_task(_run_task(task, data, use_llm))
-    return {"task_id": task.task_id, "status": task.status, "message": "任务已提交"}
+    _run_prompt_task(task, text)   # 同步，毫秒级完成
+    return {"task_id": task.task_id, "status": task.status, "message": "扫描完成"}
 
 
 @app.post("/api/scan/skills", summary="上传 Skills ZIP 包并扫描")

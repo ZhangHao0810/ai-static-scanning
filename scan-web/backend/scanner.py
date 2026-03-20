@@ -17,7 +17,7 @@ import config
 
 
 def _build_cmd(target: str, scan_type: str, rules_file: str, use_llm: bool) -> list[str]:
-    """Build the novaprox.py command list.
+    """Build the novaprox.py command list (for skills / mcp only).
 
     NOVA analysis (-n) requires a working LLM connection.
     Without it, only static skill/MCP analysis is done (still generates JSON report).
@@ -25,10 +25,8 @@ def _build_cmd(target: str, scan_type: str, rules_file: str, use_llm: bool) -> l
     # -X utf8 forces UTF-8 I/O on Windows regardless of system locale (GBK etc.)
     cmd = [sys.executable, "-X", "utf8", config.NOVA_PROXIMITY_SCRIPT]
 
-    if scan_type in ("skills", "prompt"):
-        cmd += ["--skill", target]
-        if scan_type == "skills":
-            cmd += ["--skill-recursive"]
+    if scan_type == "skills":
+        cmd += ["--skill", target, "--skill-recursive"]
     else:
         # MCP stdio: target is the command string extracted from ZIP
         cmd.append(target)
@@ -90,19 +88,6 @@ def _find_mcp_startup_cmd(extracted_dir: str) -> Optional[str]:
     return None
 
 
-def _build_prompt_skill_dir(prompt_file_path: str, tmp_dir: str) -> str:
-    """
-    Create a minimal skill-compatible directory from a plain prompt text file.
-    nova-proximity --skill expects a directory with YAML manifests or scripts.
-    We wrap the prompt text as a plain text file in a temp dir so NOVA rules
-    can still pattern-match against it.
-    """
-    skill_dir = os.path.join(tmp_dir, "prompt_skill")
-    os.makedirs(skill_dir, exist_ok=True)
-    dest = os.path.join(skill_dir, "prompt.txt")
-    shutil.copy2(prompt_file_path, dest)
-    return skill_dir
-
 
 async def run_scan(
     file_bytes: bytes,
@@ -124,10 +109,7 @@ async def run_scan(
             f.write(file_bytes)
 
         # Determine target path and rules
-        if scan_type == "prompt":
-            target = _build_prompt_skill_dir(upload_path, tmp_dir)
-            rules = config.NOVA_SKILL_RULES
-        elif scan_type == "skills":
+        if scan_type == "skills":
             extracted = os.path.join(tmp_dir, "skills")
             os.makedirs(extracted, exist_ok=True)
             _extract_zip(upload_path, extracted)
