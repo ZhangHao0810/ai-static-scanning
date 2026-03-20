@@ -26,9 +26,11 @@ def _build_cmd(target: str, scan_type: str, rules_file: str, use_llm: bool) -> l
     cmd = [sys.executable, "-X", "utf8", config.NOVA_PROXIMITY_SCRIPT]
 
     if scan_type == "skills":
+        # Skills 模式：扫描目录下的 SKILL.md 文件
         cmd += ["--skill", target, "--skill-recursive"]
     else:
-        # MCP stdio: target is the command string extracted from ZIP
+        # MCP 模式：target 是启动命令（如 "python server.py"）
+        # novaprox.py 会拉起该进程并通过 stdio 协议与之通信
         cmd.append(target)
 
     # Only enable NOVA scan when an LLM API key is actually configured
@@ -120,12 +122,22 @@ async def run_scan(
             os.makedirs(extracted, exist_ok=True)
             _extract_zip(upload_path, extracted)
             startup_cmd = _find_mcp_startup_cmd(extracted)
-            if startup_cmd:
-                target = startup_cmd
-            else:
-                # Fall back: scan as skills directory
-                target = extracted
-                scan_type = "skills"
+            if not startup_cmd:
+                return {
+                    "scan_type": "mcp",
+                    "original_filename": original_filename,
+                    "target": "",
+                    "status": "error",
+                    "error": (
+                        "无法识别 MCP Server 启动入口。\n"
+                        "请确保 ZIP 包内包含以下之一：\n"
+                        "  • server.py / main.py / app.py（Python）\n"
+                        "  • package.json 含 main 字段（Node.js）\n"
+                        "  • mcp.json 含 command 字段"
+                    ),
+                    "report": None,
+                }
+            target = startup_cmd
             rules = config.NOVA_MCP_RULES
         else:
             raise ValueError(f"Unknown scan_type: {scan_type}")
