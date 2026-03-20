@@ -31,7 +31,7 @@ async function handleUpload(file) {
     uploading.value = true
     steps.value = 1
     try {
-      const res = await submitScan('prompt', file.raw || file, false)
+      const res = await submitScan('prompt', file.raw || file, useLlm.value)
       steps.value = 3
       uploading.value = false
       ElMessage.success('扫描完成！')
@@ -57,7 +57,7 @@ async function handlePasteSubmit() {
   uploading.value = true
   steps.value = 1
   try {
-    const res = await submitPromptText(pastedText.value)
+    const res = await submitPromptText(pastedText.value, useLlm.value)
     steps.value = 3
     uploading.value = false
     ElMessage.success('扫描完成！')

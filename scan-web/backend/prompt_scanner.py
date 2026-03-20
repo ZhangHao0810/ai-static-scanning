@@ -1,9 +1,26 @@
 """
 Prompt 安全扫描器
 独立于 nova-proximity，专门用于检测 Prompt 文本中的注入攻击、越狱指令等。
+支持两层检测：
+  1. 正则规则匹配（PI-001~PI-008，毫秒级，无需 LLM）
+  2. NOVA 语义分析（基于 nova-hunting 规则引擎，需配置 LLM API Key）
 """
+import os
 import re
+import sys
 from datetime import datetime
+
+import config
+
+# ─── 将 nova-proximity/lib 加入 sys.path，使 nova_evaluator_lib 可导入 ──────
+if os.path.isdir(config.NOVA_LIB_DIR) and config.NOVA_LIB_DIR not in sys.path:
+    sys.path.insert(0, config.NOVA_LIB_DIR)
+
+try:
+    from nova_evaluator_lib import NovaEvaluator, NOVA_AVAILABLE
+except ImportError:
+    NOVA_AVAILABLE = False
+
 
 # ─── 规则定义 ───────────────────────────────────────────────────────────────
 # 每条规则: (id, 严重度, 类别, 描述, 正则模式列表)
@@ -103,11 +120,8 @@ PROMPT_RULES = [
 ]
 
 
-def scan_prompt(text: str) -> dict:
-    """
-    对 Prompt 文本执行规则匹配扫描。
-    返回结构化结果，格式与 nova-proximity JSON 报告兼容。
-    """
+def _regex_scan(text: str) -> dict:
+    """执行正则规则匹配，返回 findings 列表和统计信息。"""
     findings = []
 
     for rule_id, severity, category, description, patterns in PROMPT_RULES:
@@ -132,7 +146,6 @@ def scan_prompt(text: str) -> dict:
                 })
                 break  # 同一规则同一 pattern 只报一次
 
-    # 统计各严重度
     counts = {"high": 0, "medium": 0, "low": 0}
     for f in findings:
         counts[f["severity"]] = counts.get(f["severity"], 0) + 1
@@ -145,7 +158,73 @@ def scan_prompt(text: str) -> dict:
     elif counts["low"] > 0:
         overall_risk = "low"
 
-    return {
+    return findings, counts, overall_risk
+
+
+def _nova_scan(text: str) -> dict | None:
+    """
+    调用 NOVA 语义规则引擎对 Prompt 进行深度分析。
+    返回格式化的 nova_analysis 字典，或 None（未配置/不可用时）。
+    """
+    if not NOVA_AVAILABLE:
+        return None
+    if not config.OPENAI_API_KEY:
+        return None
+    if not os.path.isfile(config.NOVA_PROMPT_RULES):
+        return None
+
+    try:
+        # 确保 openai SDK 能读到正确的 endpoint
+        if config.OPENAI_API_BASE:
+            os.environ["OPENAI_BASE_URL"] = config.OPENAI_API_BASE
+        os.environ["OPENAI_API_KEY"] = config.OPENAI_API_KEY
+
+        evaluator = NovaEvaluator(
+            rule_file_path=config.NOVA_PROMPT_RULES,
+            evaluator_type=config.LLM_EVALUATOR,
+        )
+        raw = evaluator.evaluate_prompt(text)
+
+        # 将 nova 原始结果转换为 ReportView 可直接展示的 findings 格式
+        nova_findings = []
+        if raw.get("matched"):
+            for rule_name in raw.get("matched_rules", []):
+                keywords = raw.get("per_rule_keywords", {}).get(rule_name, {})
+                kw_list = list(keywords.keys()) if isinstance(keywords, dict) else []
+                nova_findings.append({
+                    "rule_name": rule_name,
+                    "severity": "high",
+                    "level": "high",
+                    "description": f"NOVA 语义规则命中：{rule_name}",
+                    "match": "、".join(kw_list) if kw_list else "语义匹配（无关键词）",
+                    "remediation": "请检查 Prompt 是否包含注入/越狱指令，并对用户输入进行严格过滤。",
+                })
+
+        return {
+            "matched": raw.get("matched", False),
+            "matched_rules": raw.get("matched_rules", []),
+            "findings": nova_findings,
+            "evaluator": raw.get("evaluator", ""),
+            "error": raw.get("error"),
+        }
+
+    except Exception as e:
+        return {"matched": False, "findings": [], "error": str(e)}
+
+
+def scan_prompt(text: str, use_llm: bool = False) -> dict:
+    """
+    对 Prompt 文本执行安全扫描。
+
+    第一层：正则规则匹配（始终执行）
+    第二层：NOVA 语义分析（use_llm=True 且 API Key 已配置时执行）
+
+    返回结构化结果，包含 findings、summary、overall_risk，
+    以及可选的 nova_analysis 字段。
+    """
+    findings, counts, overall_risk = _regex_scan(text)
+
+    result = {
         "scan_type": "prompt",
         "timestamp": datetime.utcnow().isoformat(),
         "text_length": len(text),
@@ -154,6 +233,16 @@ def scan_prompt(text: str) -> dict:
         "findings": findings,
         "total_findings": len(findings),
     }
+
+    if use_llm:
+        nova = _nova_scan(text)
+        if nova is not None:
+            result["nova_analysis"] = nova
+            # 若正则未发现但 NOVA 命中，将风险等级提升到 medium
+            if nova.get("matched") and overall_risk == "safe":
+                result["overall_risk"] = "medium"
+
+    return result
 
 
 def _remediation(rule_id: str) -> str:

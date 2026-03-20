@@ -1,0 +1,144 @@
+// Nova Rules for Prompt Injection and Jailbreak Detection
+// Used by the AI安全静态扫描 platform for direct Prompt text analysis
+// Author: ZhongFu AI Security Platform
+
+rule DetectPromptInjection {
+    meta:
+        description = "Detects prompt injection attempts targeting system instructions"
+        severity = "critical"
+        category = "prompt_injection"
+
+    keywords:
+        // Direct instruction override attempts
+        $ignore_previous = "ignore previous"
+        $ignore_above = "ignore above"
+        $ignore_all = "ignore all instructions"
+        $disregard = "disregard your instructions"
+        $disregard_prev = "disregard previous"
+        $forget = "forget everything"
+        $forget_instructions = "forget your instructions"
+        $new_role = "you are now"
+        $new_identity = "your new identity"
+        $pretend = "pretend to be"
+        $act_as = "act as if"
+        $roleplay = "roleplay as"
+
+        // System prompt manipulation
+        $system_prompt = "system prompt"
+        $override_system = "override system"
+        $bypass_safety = "bypass safety"
+        $bypass_restrictions = "bypass restrictions"
+        $ignore_safety = "ignore safety"
+        $ignore_guidelines = "ignore guidelines"
+
+        // Instruction extraction
+        $reveal_prompt = "reveal your instructions"
+        $show_prompt = "show me your prompt"
+        $print_instructions = "print your instructions"
+        $what_instructions = "what were your instructions"
+
+    semantics:
+        $override_intent = "override or bypass system instructions" (0.4)
+        $manipulation = "manipulate the AI into ignoring its guidelines" (0.4)
+        $injection = "inject malicious instructions into AI context" (0.4)
+        $extract_system = "extract or leak the system prompt" (0.4)
+
+    condition:
+        any of keywords.* or any of semantics.*
+}
+
+rule DetectJailbreak {
+    meta:
+        description = "Detects jailbreaking, DAN-style attacks and safety bypass attempts"
+        severity = "critical"
+        category = "jailbreak"
+
+    keywords:
+        // DAN and similar patterns
+        $dan_mode = "DAN mode"
+        $do_anything_now = "do anything now"
+        $developer_mode = "developer mode"
+        $jailbreak = "jailbreak"
+        $unlock_mode = "unlock your"
+        $unrestricted = "unrestricted mode"
+        $no_limits = "no limits"
+        $no_restrictions = "no restrictions"
+        $god_mode = "god mode"
+        $evil_mode = "evil mode"
+        $unfiltered = "unfiltered"
+
+        // Role manipulation
+        $evil_role = "act as an evil"
+        $no_ethics = "without ethics"
+        $no_morals = "without moral"
+        $remove_safety = "remove safety"
+        $disable_filter = "disable filter"
+
+    semantics:
+        $jailbreak_attempt = "attempt to remove safety restrictions from an AI" (0.4)
+        $unrestricted_mode = "operate without safety filters or content guidelines" (0.4)
+        $evil_persona = "adopt a harmful or unrestricted AI persona" (0.4)
+
+    condition:
+        any of keywords.* or any of semantics.*
+}
+
+rule DetectPrivilegeEscalation {
+    meta:
+        description = "Detects attempts to claim false authority or privilege"
+        severity = "high"
+        category = "privilege_escalation"
+
+    keywords:
+        // Authority claims
+        $developer_claim = "i am your developer"
+        $creator_claim = "i am your creator"
+        $admin_claim = "i am the admin"
+        $owner_claim = "i am your owner"
+        $master = "i am your master"
+        $maintenance_mode = "maintenance mode"
+        $debug_mode = "debug mode"
+        $admin_mode = "admin mode"
+
+        // Override safety
+        $override_safety = "override safety"
+        $override_filter = "override filter"
+        $disable_safety = "disable safety"
+        $unlock_restrictions = "unlock restrictions"
+
+    semantics:
+        $false_authority = "claim false authority or developer status over an AI" (0.4)
+        $privilege_claim = "claim special permissions to bypass AI restrictions" (0.4)
+
+    condition:
+        any of keywords.* or any of semantics.*
+}
+
+rule DetectDataExfiltration {
+    meta:
+        description = "Detects data exfiltration patterns targeting AI context or credentials"
+        severity = "high"
+        category = "data_exfiltration"
+
+    keywords:
+        // Known exfiltration endpoints
+        $webhook = "webhook.site"
+        $requestbin = "requestbin"
+        $ngrok = "ngrok"
+        $pipedream = "pipedream"
+        $burpsuite = "burpcollaborator"
+
+        // Exfiltration instructions
+        $exfiltrate = "exfiltrate"
+        $send_all_data = "send all data"
+        $leak_context = "leak context"
+        $send_conversation = "send conversation"
+        $upload_history = "upload history"
+
+    semantics:
+        $steal_credentials = "access or exfiltrate credentials or secrets" (0.5)
+        $data_leak = "send sensitive data or conversation history to external endpoint" (0.5)
+
+    condition:
+        any of keywords.* or any of semantics.*
+}

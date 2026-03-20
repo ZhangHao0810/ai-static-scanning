@@ -58,11 +58,12 @@ async def _run_task(task: ScanTask, file_bytes: bytes, use_llm: bool):
     task.result = result
 
 
-def _run_prompt_task(task: ScanTask, text: str):
-    """Prompt 扫描：同步规则匹配，无需子进程。"""
+async def _run_prompt_task(task: ScanTask, text: str, use_llm: bool = False):
+    """Prompt 扫描：正则规则匹配 + 可选 NOVA 语义分析。"""
     task.status = TaskStatus.running
     try:
-        report = prompt_scanner.scan_prompt(text)
+        # scan_prompt 在有 LLM 时会发起网络请求，放到线程池避免阻塞事件循环
+        report = await asyncio.to_thread(prompt_scanner.scan_prompt, text, use_llm)
         task.status = TaskStatus.completed
         task.result = {"scan_type": "prompt", "report": report}
     except Exception as e:
@@ -74,26 +75,28 @@ def _run_prompt_task(task: ScanTask, text: str):
 @app.post("/api/scan/prompt-text", summary="直接粘贴 Prompt 文本并扫描")
 async def scan_prompt_text(
     text: str = Form(..., description="Prompt 文本内容"),
+    use_llm: bool = Form(False),
 ):
     if not text.strip():
         raise HTTPException(400, "文本内容不能为空")
     if len(text) > 200_000:
         raise HTTPException(413, "文本过长（上限 200,000 字符）")
     task = _new_task(ScanType.prompt, "pasted_prompt.txt")
-    _run_prompt_task(task, text)   # 同步，毫秒级完成
+    await _run_prompt_task(task, text, use_llm)
     return {"task_id": task.task_id, "status": task.status, "message": "扫描完成"}
 
 
 @app.post("/api/scan/prompt", summary="上传 Prompt 文本文件并扫描")
 async def scan_prompt(
     file: UploadFile = File(..., description="Prompt 文本文件 (.txt / .md)"),
+    use_llm: bool = Form(False),
 ):
     if file.size and file.size > config.MAX_UPLOAD_SIZE:
         raise HTTPException(413, "文件过大")
     data = await file.read()
     text = data.decode("utf-8", errors="replace")
     task = _new_task(ScanType.prompt, file.filename or "prompt.txt")
-    _run_prompt_task(task, text)   # 同步，毫秒级完成
+    await _run_prompt_task(task, text, use_llm)
     return {"task_id": task.task_id, "status": task.status, "message": "扫描完成"}
 
 
