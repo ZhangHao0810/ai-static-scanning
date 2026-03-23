@@ -18,7 +18,7 @@ function onScanDone(task) {
     <el-header class="app-header">
       <div class="header-inner">
         <el-icon size="24" color="#fff"><Shield /></el-icon>
-        <span class="title">AI 安全静态扫描平台</span>
+        <span class="title">中孚AI 安全静态扫描平台</span>
         <span class="subtitle">Powered by Nova Proximity</span>
       </div>
     </el-header>
