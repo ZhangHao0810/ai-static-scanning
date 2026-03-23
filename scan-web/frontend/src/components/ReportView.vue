@@ -18,19 +18,37 @@ const promptRisk = computed(() => report.value?.overall_risk || 'safe')
 const riskSummary = computed(() => {
   const na = novaAnalysis.value
   if (!na) return null
-  // nova_analysis can be a dict keyed by target name, or a list
+
   let findings = []
-  if (Array.isArray(na)) {
-    findings = na.flatMap(item => item.findings || item.matches || [])
-  } else if (typeof na === 'object') {
-    findings = Object.values(na).flatMap(v =>
-      Array.isArray(v) ? v : (v?.findings || v?.matches || [])
-    )
+
+  // Skills/MCP 格式：{ analysis_results: [{ nova_evaluation, source, type, ... }] }
+  if (na.analysis_results) {
+    findings = na.analysis_results
+      .filter(item => item.nova_evaluation?.matched)
+      .map(item => {
+        const ev = item.nova_evaluation
+        const kws = Object.keys(ev?.matching_keywords || {}).join('、') || '语义匹配'
+        return {
+          rule_name: ev?.rule_name || '未知规则',
+          severity: 'high',
+          level: 'high',
+          description: `来源：${item.source}（${item.type}）`,
+          match: kws,
+          matched_rules: ev?.matched_rules || [],
+          remediation: '请检查该 Skill 的指令内容，确认是否包含数据外泄或注入风险。',
+        }
+      })
+  } else if (Array.isArray(na)) {
+    // Prompt NOVA 格式：直接 findings 数组
+    findings = na.flatMap(item => item.findings || [])
+  } else if (na.findings) {
+    findings = na.findings
   }
-  const high = findings.filter(f => (f.severity || f.level || '').toLowerCase() === 'high').length
+
+  const high   = findings.filter(f => (f.severity || f.level || '').toLowerCase() === 'high').length
   const medium = findings.filter(f => (f.severity || f.level || '').toLowerCase() === 'medium').length
-  const low = findings.filter(f => (f.severity || f.level || '').toLowerCase() === 'low').length
-  const info = findings.length - high - medium - low
+  const low    = findings.filter(f => (f.severity || f.level || '').toLowerCase() === 'low').length
+  const info   = findings.length - high - medium - low
   return { high, medium, low, info, total: findings.length, findings }
 })
 

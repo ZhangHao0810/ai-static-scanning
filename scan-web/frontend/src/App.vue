@@ -1,16 +1,21 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import ScanPanel from './components/ScanPanel.vue'
 import ReportView from './components/ReportView.vue'
 import HistoryPanel from './components/HistoryPanel.vue'
 
 const activeTab = ref('scan')
 const currentTask = ref(null)
+const historyRef = ref(null)
 
 function onScanDone(task) {
   currentTask.value = task
   activeTab.value = 'report'
 }
+
+watch(activeTab, (tab) => {
+  if (tab === 'history') historyRef.value?.load()
+})
 </script>
 
 <template>
@@ -33,7 +38,7 @@ function onScanDone(task) {
           <el-empty v-else description="请先提交一次扫描" />
         </el-tab-pane>
         <el-tab-pane label="历史记录" name="history">
-          <HistoryPanel @view="t => { currentTask = t; activeTab = 'report' }" />
+          <HistoryPanel ref="historyRef" @view="t => { currentTask = t; activeTab = 'report' }" />
         </el-tab-pane>
       </el-tabs>
     </el-main>

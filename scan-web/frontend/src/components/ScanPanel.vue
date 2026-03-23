@@ -148,7 +148,6 @@ const charCount = () => pastedText.value.length
               drag
               :auto-upload="false"
               accept=".txt,.md"
-              :limit="1"
               :disabled="uploading"
               :on-change="handleUpload"
               :show-file-list="false"
@@ -195,7 +194,6 @@ const charCount = () => pastedText.value.length
           drag
           :auto-upload="false"
           accept=".zip"
-          :limit="1"
           :disabled="uploading"
           :on-change="handleUpload"
           :show-file-list="false"

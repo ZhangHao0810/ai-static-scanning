@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, defineExpose } from 'vue'
 import { listTasks } from '../api/scan.js'
 import { ElMessage } from 'element-plus'
 
@@ -19,6 +19,7 @@ async function load() {
 }
 
 onMounted(load)
+defineExpose({ load })
 
 function statusType(s) {
   return { pending: 'info', running: 'warning', completed: 'success', failed: 'danger' }[s] || ''
