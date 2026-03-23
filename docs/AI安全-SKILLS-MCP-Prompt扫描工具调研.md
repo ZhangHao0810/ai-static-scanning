@@ -8,15 +8,20 @@
 
 ## 一、工具全景对比
 
-| 工具 | 覆盖范围 | 技术栈 | License | 活跃度 |
-|------|----------|--------|---------|--------|
-| Nova Proximity | MCP + Skills + Prompt | Python | GPL-3.0 | ⭐⭐⭐ 活跃 |
-| Cisco MCP Scanner | MCP | Python | 开源 | ⭐⭐⭐ 企业级 |
-| Cisco Skill Scanner | Skills | Python | 开源 | ⭐⭐⭐ 企业级 |
-| Snyk Agent Scan | MCP + Skills | Python | 开源 | ⭐⭐ 活跃 |
-| agent-security-scanner-mcp | MCP + 代码 | Node.js | 开源 | ⭐⭐ 活跃 |
-| LLM Guard | Prompt | Python | MIT | ⭐⭐⭐ 成熟 |
-| Promptfoo | Prompt + LLM App | Node.js | MIT | ⭐⭐⭐ 成熟 |
+| 工具 | 能力层次 | 覆盖范围 | 技术栈 | License | 上手难度 | 活跃度 |
+|------|----------|----------|--------|---------|----------|--------|
+| Nova Proximity | 协议/工具层 + Prompt 层 | MCP + Skills + Prompt | Python | GPL-3.0 | ★★★ 中等 | ⭐⭐⭐ 活跃 |
+| Cisco MCP Scanner | 协议/工具层 | MCP | Python | 开源 | ★★★★ 较高 | ⭐⭐⭐ 企业级 |
+| Cisco Skill Scanner | 协议/工具层 | Skills | Python | 开源 | ★★★★ 较高 | ⭐⭐⭐ 企业级 |
+| Snyk Agent Scan | 协议/工具层 | MCP + Skills | Python | 开源 | ★★★ 中等 | ⭐⭐ 活跃 |
+| agent-security-scanner-mcp | 协议/工具层 + 代码层 | MCP + 静态代码 | Node.js | 开源 | ★★★★★ 高 | ⭐⭐ 活跃 |
+| LLM Guard | Prompt/应用层 | Prompt | Python | MIT | ★★ 低 | ⭐⭐⭐ 成熟 |
+| Promptfoo | Prompt/应用层 | Prompt + LLM App | Node.js | MIT | ★★ 低 | ⭐⭐⭐ 成熟 |
+
+> **能力层次说明**：
+> - **协议/工具层**：针对 MCP 协议、Agent Skills 结构进行扫描，Cisco 双件套各守一端，合用可构成完整覆盖。
+> - **Prompt/应用层**：LLM Guard 和 Promptfoo 专注于此，Promptfoo 还延伸至 LLM App 端到端测试，是这一层次功能最完善的。
+> - **agent-security-scanner-mcp** 定位特殊，在 MCP 扫描基础上叠加了静态代码分析（AST/taint）。
 
 ---
 
@@ -51,6 +56,7 @@
   - 专扫 Agent Skills：静态 + 行为 + LLM 分析，重点 Prompt Injection、数据外泄、恶意代码模式
 - **语言**：Python
 - **特点**：多引擎（静态 + 语义），适合大规模扫描 GitHub-hosted Skills，已集成到 AI Agent 供应链安全场景
+- **注意**：面向企业环境，配置门槛相对高；两款工具单独使用覆盖面窄，建议组合使用
 - **二开价值**：可 Fork 组合成统一系统，添加自定义规则或 UI
 
 ---
@@ -71,6 +77,7 @@
 - 支持 CLI / MCP 双模式，自动修复
 - **语言**：Node.js + MCP
 - **为什么适合**：可直接二开为"安全 MCP 工具"，让用户 Agent 在编码时实时扫描 Skills / Prompt 风险
+- **注意**：文档相对匮乏，是七款工具中入门难度最高的
 
 ---
 
@@ -83,7 +90,23 @@
 
 ---
 
-## 三、二开建议与产品落地路径
+## 三、选型速查
+
+根据实际需求快速定位工具：
+
+| 场景 | 推荐工具 | 原因 |
+|------|----------|------|
+| 只关心 Prompt 安全 | Promptfoo 或 LLM Guard | MIT 许可、文档完善、社区成熟、生产验证充分，上手最快 |
+| 需要保护整个 Agent 工具链（开源项目） | Nova Proximity | 同时覆盖 MCP + Skills + Prompt，GPL-3.0，规则灵活可扩展 |
+| 需要保护整个 Agent 工具链（企业环境） | Cisco MCP Scanner + Cisco Skill Scanner | 企业级稳定性，两者合用可构成完整防护 |
+| 已在 Snyk 体系内 | Snyk Agent Scan | 可无缝接入现有 Snyk 工作流 |
+| 需要在 Agent 编码阶段实时检测 | agent-security-scanner-mcp | MCP 协议原生集成，支持 IDE/Agent 内调用，但文档较少 |
+
+> **License 注意**：Nova Proximity 为 GPL-3.0，商业闭源产品若直接嵌入需谨慎评估合规风险；Promptfoo / LLM Guard 的 MIT 许可在商业场景下更友好。
+
+---
+
+## 四、二开建议与产品落地路径
 
 ### 推荐路径
 
@@ -113,7 +136,7 @@ Fork Nova Proximity（规则最灵活）
 
 ---
 
-## 四、参考资料
+## 五、参考资料
 
 - [OWASP LLM Top 10](https://owasp.org/www-project-top-10-for-large-language-model-applications/)
 - [MCP 官方规范](https://spec.modelcontextprotocol.io/)
