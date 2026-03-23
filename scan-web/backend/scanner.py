@@ -51,41 +51,60 @@ def _extract_zip(zip_path: str, dest_dir: str) -> None:
 def _find_mcp_startup_cmd(extracted_dir: str) -> Optional[str]:
     """
     Try to find the MCP stdio startup command from extracted ZIP.
-    Looks for common patterns: package.json (main), pyproject.toml, *.py entry points.
-    Falls back to scanning the directory as a skill if not found.
+    Searches root first, then one level of subdirectories (handles ZIPs that
+    wrap content in a top-level folder, e.g. vuln-tool-poisoning/server.py).
     """
     p = Path(extracted_dir)
 
-    # Check for package.json with main field
-    pkg = p / "package.json"
-    if pkg.exists():
-        try:
-            data = json.loads(pkg.read_text(encoding="utf-8"))
-            main = data.get("main") or data.get("bin")
-            if isinstance(main, str):
-                return f"node {main}"
-            if isinstance(main, dict):
-                first = next(iter(main.values()))
-                return f"node {first}"
-        except Exception:
-            pass
+    # Candidate search dirs: root + immediate subdirectories
+    search_dirs = [p] + [d for d in p.iterdir() if d.is_dir()]
 
-    # Check for server.py / main.py / app.py
-    for candidate in ["server.py", "main.py", "app.py", "__main__.py"]:
-        if (p / candidate).exists():
-            return f"{sys.executable} {p / candidate}"
-
-    # Check for mcp.json / manifest.json with command field
-    for manifest_name in ["mcp.json", "manifest.json", ".mcp.json"]:
-        manifest = p / manifest_name
-        if manifest.exists():
+    for d in search_dirs:
+        # package.json with main field (Node.js)
+        pkg = d / "package.json"
+        if pkg.exists():
             try:
-                data = json.loads(manifest.read_text(encoding="utf-8"))
-                cmd = data.get("command") or data.get("start")
-                if cmd:
-                    return cmd
+                data = json.loads(pkg.read_text(encoding="utf-8"))
+                main = data.get("main") or data.get("bin")
+                if isinstance(main, str):
+                    return f"node {d / main}"
+                if isinstance(main, dict):
+                    first = next(iter(main.values()))
+                    return f"node {d / first}"
             except Exception:
                 pass
+
+        # Python entry points
+        for candidate in ["server.py", "main.py", "app.py", "__main__.py"]:
+            if (d / candidate).exists():
+                return f"{sys.executable} {d / candidate}"
+
+        # Java: 优先 pom.xml/build.gradle 描述的可执行 JAR，其次直接找 *.jar
+        for jar_name in ["server.jar", "app.jar", "mcp.jar", "main.jar"]:
+            if (d / jar_name).exists():
+                return f"java -jar {d / jar_name}"
+        jars = list(d.glob("*.jar"))
+        if jars:
+            return f"java -jar {jars[0]}"
+
+        # Shell / 通用启动脚本
+        for script in ["start.sh", "run.sh", "start.bat", "run.bat"]:
+            if (d / script).exists():
+                suffix = script.rsplit(".", 1)[-1]
+                runner = "bash" if suffix == "sh" else "cmd /c"
+                return f"{runner} {d / script}"
+
+        # mcp.json / manifest.json with command field
+        for manifest_name in ["mcp.json", "manifest.json", ".mcp.json"]:
+            manifest = d / manifest_name
+            if manifest.exists():
+                try:
+                    data = json.loads(manifest.read_text(encoding="utf-8"))
+                    cmd = data.get("command") or data.get("start")
+                    if cmd:
+                        return cmd
+                except Exception:
+                    pass
 
     return None
 

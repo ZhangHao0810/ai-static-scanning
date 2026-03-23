@@ -23,7 +23,7 @@ NOVA_PROXIMITY_DIR = os.getenv(
 )
 NOVA_PROXIMITY_SCRIPT = os.path.join(NOVA_PROXIMITY_DIR, "novaprox.py")
 NOVA_SKILL_RULES = os.path.join(NOVA_PROXIMITY_DIR, "skill_rules.nov")
-NOVA_MCP_RULES = os.path.join(NOVA_PROXIMITY_DIR, "my_rule.nov")
+NOVA_MCP_RULES = os.path.join(NOVA_PROXIMITY_DIR, "skill_rules.nov")
 NOVA_PROMPT_RULES = os.path.join(os.path.dirname(__file__), "prompt_rules.nov")
 NOVA_LIB_DIR = os.path.join(NOVA_PROXIMITY_DIR, "lib")
 

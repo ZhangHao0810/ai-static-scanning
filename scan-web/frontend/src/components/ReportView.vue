@@ -56,9 +56,19 @@ const riskSummary = computed(() => {
 const securityFlags = computed(() => scanResults.value?.security_flags || [])
 const skills = computed(() => scanResults.value?.skills || [])
 
-// MCP scan: tools/prompts
+// MCP scan: tools/prompts/meta
 const tools = computed(() => scanResults.value?.tools || [])
 const prompts = computed(() => scanResults.value?.prompts || [])
+const mcpMeta = computed(() => {
+  const sr = scanResults.value
+  if (!sr || !sr.protocol_version) return null
+  return {
+    protocol_version: sr.protocol_version,
+    capabilities: sr.capabilities || {},
+    endpoints: sr.endpoints || [],
+    transport_types: sr.transport_types || [],
+  }
+})
 
 function severityType(sev) {
   const s = (sev || '').toLowerCase()
@@ -196,6 +206,25 @@ function downloadJson() {
       </el-table>
     </el-card>
 
+    <!-- MCP 基本信息 -->
+    <el-card v-if="mcpMeta" shadow="never" class="section-card">
+      <template #header><b>MCP Server 信息</b></template>
+      <el-descriptions :column="3" border size="small">
+        <el-descriptions-item label="协议版本">{{ mcpMeta.protocol_version }}</el-descriptions-item>
+        <el-descriptions-item label="Tools">
+          <el-tag :type="mcpMeta.capabilities.tools ? 'success' : 'info'" size="small">{{ mcpMeta.capabilities.tools ? '支持' : '不支持' }}</el-tag>
+        </el-descriptions-item>
+        <el-descriptions-item label="Prompts">
+          <el-tag :type="mcpMeta.capabilities.prompts ? 'success' : 'info'" size="small">{{ mcpMeta.capabilities.prompts ? '支持' : '不支持' }}</el-tag>
+        </el-descriptions-item>
+        <el-descriptions-item label="Resources">
+          <el-tag :type="mcpMeta.capabilities.resources ? 'success' : 'info'" size="small">{{ mcpMeta.capabilities.resources ? '支持' : '不支持' }}</el-tag>
+        </el-descriptions-item>
+        <el-descriptions-item v-if="mcpMeta.transport_types.length" label="传输类型">{{ mcpMeta.transport_types.join(', ') }}</el-descriptions-item>
+        <el-descriptions-item v-if="mcpMeta.endpoints.length" label="Endpoints">{{ mcpMeta.endpoints.join(', ') }}</el-descriptions-item>
+      </el-descriptions>
+    </el-card>
+
     <!-- MCP tools -->
     <el-card v-if="tools.length" shadow="never" class="section-card">
       <template #header><b>MCP Tools（{{ tools.length }}）</b></template>
@@ -205,12 +234,18 @@ function downloadJson() {
             <el-tag :type="t.complexity === 'complex' ? 'danger' : t.complexity === 'moderate' ? 'warning' : 'success'" size="small" style="margin-right:8px">
               {{ t.complexity }}
             </el-tag>
-            {{ t.name }}
+            <code style="margin-right:8px">{{ t.function_signature || t.name }}</code>
           </template>
-          <p style="color:#666">{{ t.description }}</p>
-          <el-tag v-for="p in (t.parameters||[])" :key="p.name" size="small" style="margin:2px">
-            {{ p.name }}: {{ p.type }}{{ p.required ? ' *' : '' }}
-          </el-tag>
+          <el-descriptions :column="1" border size="small">
+            <el-descriptions-item label="描述">
+              <span style="white-space:pre-wrap;font-size:12px;color:#555">{{ t.description }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item v-if="t.parameters?.length" label="参数">
+              <el-tag v-for="p in t.parameters" :key="p.name" size="small" style="margin:2px">
+                {{ p.name }}: {{ p.type }}{{ p.required ? ' *' : '' }}
+              </el-tag>
+            </el-descriptions-item>
+          </el-descriptions>
         </el-collapse-item>
       </el-collapse>
     </el-card>
