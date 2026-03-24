@@ -1,3 +1,9 @@
 [submodule "nova-proximity"]
 	path = nova-proximity
 	url = https://github.com/Nova-Hunting/nova-proximity.git
+[submodule "ruoyi-backend"]
+	path = ruoyi-backend
+	url = https://gitee.com/y_project/RuoYi-Vue.git
+[submodule "ruoyi-frontend"]
+	path = ruoyi-frontend
+	url = https://gitcode.com/yangzongzhuan/RuoYi-Vue3.git

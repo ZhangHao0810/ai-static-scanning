@@ -30,20 +30,32 @@
 
 ```
 AI安全-静态扫描/
-├── nova-proximity/          # 上游扫描引擎（git submodule）
+├── nova-proximity/          # 扫描引擎（git submodule）
 │   ├── novaprox.py          # CLI 主程序
 │   ├── skill_rules.nov      # Skills 安全规则
 │   ├── my_rule.nov          # MCP 安全规则
 │   └── lib/                 # 扫描库
+├── ruoyi-backend/           # 若依后端框架（git submodule）
+│   ├── ruoyi-admin/         # 主启动模块
+│   ├── ruoyi-common/        # 公共工具
+│   ├── ruoyi-framework/     # 框架核心（安全、AOP、拦截器）
+│   ├── ruoyi-system/        # 系统管理（用户、角色、菜单、部门）
+│   ├── ruoyi-quartz/        # 定时任务
+│   ├── ruoyi-generator/     # 代码生成器
+│   └── sql/                 # 数据库初始化脚本
+├── ruoyi-frontend/          # 若依 Vue3 前端框架（git submodule）
+│   ├── src/                 # 源码（views、api、store、router）
+│   ├── vite.config.js       # Vite 构建配置
+│   └── package.json
 ├── scan-web/
-│   ├── backend/             # FastAPI 后端
+│   ├── backend/             # FastAPI 后端（扫描服务）
 │   │   ├── main.py          # API 入口（端口 8000）
 │   │   ├── scanner.py       # 扫描封装逻辑
 │   │   ├── models.py        # 数据模型
 │   │   ├── config.py        # 配置（读取 .env）
 │   │   ├── requirements.txt # Python 依赖
 │   │   └── .env.example     # 环境变量模板
-│   ├── frontend/            # Vue3 + Element Plus 前端
+│   ├── frontend/            # Vue3 + Element Plus 前端（扫描界面）
 │   │   └── src/
 │   │       ├── App.vue
 │   │       ├── api/scan.js
@@ -54,6 +66,23 @@ AI安全-静态扫描/
 │   └── start.bat            # 一键启动脚本（Windows）
 └── README.md
 ```
+
+### Git Submodule 说明
+
+本项目通过 **git submodule** 管理三个外部仓库：
+
+| Submodule | 来源 | 用途 |
+|-----------|------|------|
+| `nova-proximity` | [GitHub](https://github.com/Nova-Hunting/nova-proximity) | AI 安全扫描引擎 |
+| `ruoyi-backend` | [Gitee](https://gitee.com/y_project/RuoYi-Vue) | 后端框架（Spring Boot + MyBatis + Spring Security） |
+| `ruoyi-frontend` | [GitCode](https://gitcode.com/yangzongzhuan/RuoYi-Vue3) | 前端框架（Vue3 + Vite + Element Plus + Pinia） |
+
+**Submodule 协作要点：**
+
+- 主仓库只记录每个 submodule 的 **URL + commit 指针**，不包含其实际代码
+- 在 submodule 目录内的修改需要先在 submodule 内部 `git commit`，再回到主仓库 commit 指针变更
+- 如需推送 submodule 的修改，需将 submodule 的 remote 改为你有写权限的 fork 地址
+- 推送主仓库时 **不会自动推送** submodule 的代码，需分别推送
 
 ---
 
@@ -68,10 +97,13 @@ AI安全-静态扫描/
 ### 1. 克隆项目
 
 ```bash
-git clone <your-repo-url>
+# 方式一：一步到位，克隆主仓库并拉取所有 submodule
+git clone --recurse-submodules <your-repo-url>
 cd AI安全-静态扫描
 
-# 初始化 nova-proximity 子模块
+# 方式二：先克隆再初始化 submodule
+git clone <your-repo-url>
+cd AI安全-静态扫描
 git submodule update --init --recursive
 ```
 
