@@ -1,0 +1,436 @@
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font-sans)}
+.wrap{padding:16px 0;color:var(--color-text-primary)}
+.title{text-align:center;font-size:15px;font-weight:500;margin-bottom:4px;color:var(--color-text-primary)}
+.subtitle{text-align:center;font-size:12px;color:var(--color-text-secondary);margin-bottom:16px}
+.cols{display:grid;grid-template-columns:1fr 48px 1fr;gap:0;align-items:start}
+.side-label{font-size:13px;font-weight:500;text-align:center;padding:6px 4px;border-radius:8px;margin-bottom:10px}
+.client-label{background:#E1F5EE;color:#085041}
+.server-label{background:#E6F1FB;color:#0C447C}
+@media(prefers-color-scheme:dark){
+  .client-label{background:#085041;color:#9FE1CB}
+  .server-label{background:#0C447C;color:#B5D4F4}
+}
+.module{border-radius:10px;margin-bottom:10px;overflow:hidden;border:0.5px solid var(--color-border-tertiary)}
+.mod-header{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;cursor:pointer;user-select:none;transition:opacity .15s}
+.mod-header:hover{opacity:.85}
+.mod-title{font-size:13px;font-weight:500}
+.mod-badge{font-size:11px;padding:2px 7px;border-radius:10px;font-weight:500}
+.mod-arrow{font-size:10px;color:var(--color-text-tertiary);transition:transform .2s}
+.mod-body{padding:10px 12px 12px;border-top:0.5px solid var(--color-border-tertiary);display:none}
+.mod-body.open{display:block}
+.feat-group{margin-bottom:8px}
+.feat-group-label{font-size:11px;font-weight:500;color:var(--color-text-secondary);margin-bottom:5px;text-transform:uppercase;letter-spacing:.04em}
+.feat-tags{display:flex;flex-wrap:wrap;gap:5px}
+.tag{font-size:11px;padding:3px 8px;border-radius:6px;border:0.5px solid var(--color-border-secondary);color:var(--color-text-secondary);background:var(--color-background-secondary);cursor:default}
+.tag.hi{background:var(--color-background-warning);color:var(--color-text-warning);border-color:var(--color-border-warning)}
+.phase{font-size:10px;padding:1px 5px;border-radius:4px;background:var(--color-background-success);color:var(--color-text-success);margin-left:4px;vertical-align:middle}
+
+.c-teal-mod .mod-header{background:#E1F5EE} .c-teal-mod .mod-title{color:#085041} .c-teal-mod .mod-badge{background:#9FE1CB;color:#085041}
+.c-blue-mod .mod-header{background:#E6F1FB} .c-blue-mod .mod-title{color:#0C447C} .c-blue-mod .mod-badge{background:#B5D4F4;color:#0C447C}
+.c-purple-mod .mod-header{background:#EEEDFE} .c-purple-mod .mod-title{color:#3C3489} .c-purple-mod .mod-badge{background:#CECBF6;color:#3C3489}
+.c-coral-mod .mod-header{background:#FAECE7} .c-coral-mod .mod-title{color:#712B13} .c-coral-mod .mod-badge{background:#F5C4B3;color:#712B13}
+.c-amber-mod .mod-header{background:#FAEEDA} .c-amber-mod .mod-title{color:#633806} .c-amber-mod .mod-badge{background:#FAC775;color:#633806}
+.c-pink-mod .mod-header{background:#FBEAF0} .c-pink-mod .mod-title{color:#72243E} .c-pink-mod .mod-badge{background:#F4C0D1;color:#72243E}
+.c-green-mod .mod-header{background:#EAF3DE} .c-green-mod .mod-title{color:#27500A} .c-green-mod .mod-badge{background:#C0DD97;color:#27500A}
+@media(prefers-color-scheme:dark){
+  .c-teal-mod .mod-header{background:#04342C} .c-teal-mod .mod-title{color:#9FE1CB} .c-teal-mod .mod-badge{background:#085041;color:#9FE1CB}
+  .c-blue-mod .mod-header{background:#042C53} .c-blue-mod .mod-title{color:#B5D4F4} .c-blue-mod .mod-badge{background:#0C447C;color:#B5D4F4}
+  .c-purple-mod .mod-header{background:#26215C} .c-purple-mod .mod-title{color:#CECBF6} .c-purple-mod .mod-badge{background:#3C3489;color:#CECBF6}
+  .c-coral-mod .mod-header{background:#4A1B0C} .c-coral-mod .mod-title{color:#F5C4B3} .c-coral-mod .mod-badge{background:#712B13;color:#F5C4B3}
+  .c-amber-mod .mod-header{background:#412402} .c-amber-mod .mod-title{color:#FAC775} .c-amber-mod .mod-badge{background:#633806;color:#FAC775}
+  .c-pink-mod .mod-header{background:#4B1528} .c-pink-mod .mod-title{color:#F4C0D1} .c-pink-mod .mod-badge{background:#72243E;color:#F4C0D1}
+  .c-green-mod .mod-header{background:#173404} .c-green-mod .mod-title{color:#C0DD97} .c-green-mod .mod-badge{background:#27500A;color:#C0DD97}
+}
+.mid-col{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:44px;gap:20px}
+.flow-arrow{display:flex;flex-direction:column;align-items:center;gap:2px}
+.arrow-line{width:1.5px;height:28px;background:var(--color-border-secondary)}
+.arrow-label{font-size:10px;color:var(--color-text-tertiary);writing-mode:vertical-rl;text-orientation:mixed;letter-spacing:.03em}
+.arrow-head{width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent}
+.ah-down{border-top:6px solid var(--color-border-secondary)}
+.ah-up{border-bottom:6px solid var(--color-border-secondary)}
+.legend{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:12px;padding-top:10px;border-top:0.5px solid var(--color-border-tertiary)}
+.leg-item{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--color-text-secondary)}
+.leg-dot{width:10px;height:10px;border-radius:3px;flex-shrink:0}
+</style>
+
+<div class="wrap">
+<div class="title">AI安全服务平台 — 功能全景图</div>
+<div class="subtitle">点击各模块展开查看详细功能 · MVP阶段功能标注 <span class="phase">MVP</span></div>
+
+<div class="cols">
+  <div>
+    <div class="side-label client-label">客户端（Client Agent）</div>
+
+    <div class="module c-teal-mod">
+      <div class="mod-header" onclick="toggle(this)">
+        <span class="mod-title">智能体资产发现</span>
+        <span style="display:flex;align-items:center;gap:6px"><span class="mod-badge">发现层</span><span class="phase">MVP</span><span class="mod-arrow">▼</span></span>
+      </div>
+      <div class="mod-body open">
+        <div class="feat-group">
+          <div class="feat-group-label">进程识别</div>
+          <div class="feat-tags">
+            <span class="tag">进程列表扫描</span><span class="tag">AI框架指纹匹配</span><span class="tag">命令行参数识别</span><span class="tag">父子进程分析</span><span class="tag">动态库/依赖识别</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">服务与容器</div>
+          <div class="feat-tags">
+            <span class="tag">systemd/WinSvc识别</span><span class="tag">Docker容器扫描</span><span class="tag">K8s Pod识别</span><span class="tag">网络监听端口识别</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">配置文件发现</div>
+          <div class="feat-tags">
+            <span class="tag">已知路径扫描</span><span class="tag">mcp.json解析</span><span class="tag">agent.yaml解析</span><span class="tag">.cursor/.env扫描</span><span class="tag">文件变更监听</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">生命周期管理</div>
+          <div class="feat-tags">
+            <span class="tag">发现/启动事件</span><span class="tag">停止/退出事件</span><span class="tag">配置变更事件</span><span class="tag">版本变更检测</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="module c-purple-mod">
+      <div class="mod-header" onclick="toggle(this)">
+        <span class="mod-title">静态安全扫描</span>
+        <span style="display:flex;align-items:center;gap:6px"><span class="mod-badge">静态层</span><span class="phase">MVP</span><span class="mod-arrow">▼</span></span>
+      </div>
+      <div class="mod-body open">
+        <div class="feat-group">
+          <div class="feat-group-label">Prompt安全</div>
+          <div class="feat-tags">
+            <span class="tag">提示注入检测</span><span class="tag">越权指令识别</span><span class="tag">敏感信息硬编码</span><span class="tag">角色混淆检测</span><span class="tag">过度权限描述</span><span class="tag">越狱模式识别</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">MCP安全</div>
+          <div class="feat-tags">
+            <span class="tag">来源可信度评估</span><span class="tag">危险工具暴露</span><span class="tag">Tool描述投毒</span><span class="tag">权限过度授权</span><span class="tag">不安全传输</span><span class="tag">本地端口暴露</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">Agent配置</div>
+          <div class="feat-tags">
+            <span class="tag">最小权限检查</span><span class="tag">工具链安全评估</span><span class="tag">多Agent信任关系</span><span class="tag">Memory/RAG配置</span><span class="tag">API Key存储方式</span><span class="tag">日志敏感信息</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">供应链安全</div>
+          <div class="feat-tags">
+            <span class="tag">AI框架版本漏洞</span><span class="tag">依赖包恶意检测</span><span class="tag">SBOM生成</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="module c-coral-mod">
+      <div class="mod-header" onclick="toggle(this)">
+        <span class="mod-title">运行时行为采集</span>
+        <span style="display:flex;align-items:center;gap:6px"><span class="mod-badge">采集层</span><span class="phase">MVP</span><span class="mod-arrow">▼</span></span>
+      </div>
+      <div class="mod-body open">
+        <div class="feat-group">
+          <div class="feat-group-label">文件系统监控</div>
+          <div class="feat-tags">
+            <span class="tag">文件读写监控</span><span class="tag">敏感路径告警</span><span class="tag">批量读取检测</span><span class="tag">密钥文件访问</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">命令执行监控</div>
+          <div class="feat-tags">
+            <span class="tag">子进程采集</span><span class="tag">危险命令标记</span><span class="tag">Shell注入检测</span><span class="tag">脚本执行监控</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">网络访问监控</div>
+          <div class="feat-tags">
+            <span class="tag">出站连接记录</span><span class="tag">DNS请求采集</span><span class="tag">大流量出站检测</span><span class="tag">新域名首次访问</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">LLM交互审计</div>
+          <div class="feat-tags">
+            <span class="tag">API请求拦截</span><span class="tag">Prompt内容审计</span><span class="tag">PII泄露检测</span><span class="tag">响应内容记录</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">进程间通信</div>
+          <div class="feat-tags">
+            <span class="tag">IPC行为监控</span><span class="tag">跨进程注入检测</span><span class="tag">Agent间调用追踪</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">采集技术</div>
+          <div class="feat-tags">
+            <span class="tag">Linux eBPF</span><span class="tag">Windows ETW</span><span class="tag">macOS ESF</span><span class="tag">容器Sidecar</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="module c-amber-mod">
+      <div class="mod-header" onclick="toggle(this)">
+        <span class="mod-title">本地响应与防护</span>
+        <span style="display:flex;align-items:center;gap:6px"><span class="mod-badge">响应层</span><span class="mod-arrow">▶</span></span>
+      </div>
+      <div class="mod-body">
+        <div class="feat-group">
+          <div class="feat-group-label">本地联动</div>
+          <div class="feat-tags">
+            <span class="tag">高危行为实时阻断</span><span class="tag">进程隔离</span><span class="tag">网络连接切断</span><span class="tag">文件操作拦截</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">本地预判引擎</div>
+          <div class="feat-tags">
+            <span class="tag">离线规则引擎</span><span class="tag">本地风险评分</span><span class="tag">异常行为预警</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="module c-teal-mod">
+      <div class="mod-header" onclick="toggle(this)">
+        <span class="mod-title">数据管道与基础能力</span>
+        <span style="display:flex;align-items:center;gap:6px"><span class="mod-badge">基础层</span><span class="phase">MVP</span><span class="mod-arrow">▶</span></span>
+      </div>
+      <div class="mod-body">
+        <div class="feat-tags">
+          <span class="tag">本地SQLite缓存</span><span class="tag">离线补传</span><span class="tag">批量压缩上报</span><span class="tag">TLS加密传输</span><span class="tag">心跳保活</span><span class="tag">规则热更新</span><span class="tag">静默安装</span><span class="tag">自身保护</span><span class="tag">多平台支持</span><span class="tag">日志轮转</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="mid-col">
+    <div class="flow-arrow">
+      <div class="arrow-label">资产上报</div>
+      <div class="arrow-line"></div>
+      <div class="arrow-head ah-right" style="width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:6px solid var(--color-border-secondary)"></div>
+    </div>
+    <div class="flow-arrow">
+      <div class="arrow-label">扫描结果</div>
+      <div class="arrow-line"></div>
+      <div class="arrow-head ah-right" style="width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:6px solid var(--color-border-secondary)"></div>
+    </div>
+    <div class="flow-arrow">
+      <div class="arrow-label">任务下发</div>
+      <div class="arrow-line"></div>
+      <div class="arrow-head ah-right" style="width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-right:6px solid var(--color-border-secondary)"></div>
+    </div>
+    <div class="flow-arrow">
+      <div class="arrow-label">行为日志</div>
+      <div class="arrow-line"></div>
+      <div class="arrow-head ah-right" style="width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:6px solid var(--color-border-secondary)"></div>
+    </div>
+    <div class="flow-arrow">
+      <div class="arrow-label">规则下发</div>
+      <div class="arrow-line"></div>
+      <div class="arrow-head ah-right" style="width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-right:6px solid var(--color-border-secondary)"></div>
+    </div>
+    <div class="flow-arrow">
+      <div class="arrow-label">响应指令</div>
+      <div class="arrow-line"></div>
+      <div class="arrow-head ah-right" style="width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-right:6px solid var(--color-border-secondary)"></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="side-label server-label">管理端（Server + Console）</div>
+
+    <div class="module c-blue-mod">
+      <div class="mod-header" onclick="toggle(this)">
+        <span class="mod-title">资产管理</span>
+        <span style="display:flex;align-items:center;gap:6px"><span class="mod-badge">资产层</span><span class="phase">MVP</span><span class="mod-arrow">▼</span></span>
+      </div>
+      <div class="mod-body open">
+        <div class="feat-group">
+          <div class="feat-group-label">主机管理</div>
+          <div class="feat-tags">
+            <span class="tag">主机台账列表</span><span class="tag">分组/环境管理</span><span class="tag">在线状态监控</span><span class="tag">Client版本管理</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">智能体台账</div>
+          <div class="feat-tags">
+            <span class="tag">智能体列表视图</span><span class="tag">框架类型识别</span><span class="tag">运行状态追踪</span><span class="tag">智能体详情页</span><span class="tag">配置关联查看</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">拓扑与关系</div>
+          <div class="feat-tags">
+            <span class="tag">智能体拓扑图</span><span class="tag">Agent调用关系图</span><span class="tag">MCP依赖关系</span><span class="tag">资产变更追踪</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="module c-purple-mod">
+      <div class="mod-header" onclick="toggle(this)">
+        <span class="mod-title">静态扫描管理</span>
+        <span style="display:flex;align-items:center;gap:6px"><span class="mod-badge">扫描层</span><span class="phase">MVP</span><span class="mod-arrow">▼</span></span>
+      </div>
+      <div class="mod-body open">
+        <div class="feat-group">
+          <div class="feat-group-label">扫描任务</div>
+          <div class="feat-tags">
+            <span class="tag">手动扫描下发</span><span class="tag">定时扫描计划</span><span class="tag">任务状态追踪</span><span class="tag">扫描范围选择</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">风险管理</div>
+          <div class="feat-tags">
+            <span class="tag">风险汇总大盘</span><span class="tag">风险详情查看</span><span class="tag">证据片段展示</span><span class="tag">修复建议</span><span class="tag">风险趋势对比</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">处置工作流</div>
+          <div class="feat-tags">
+            <span class="tag">确认/忽略/误报</span><span class="tag">处置人记录</span><span class="tag">修复验证</span><span class="tag">SLA追踪</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">规则配置</div>
+          <div class="feat-tags">
+            <span class="tag">内置规则库</span><span class="tag">自定义检测规则</span><span class="tag">白名单配置</span><span class="tag">规则版本管理</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="module c-coral-mod">
+      <div class="mod-header" onclick="toggle(this)">
+        <span class="mod-title">运行时安全审计</span>
+        <span style="display:flex;align-items:center;gap:6px"><span class="mod-badge">审计层</span><span class="phase">MVP</span><span class="mod-arrow">▼</span></span>
+      </div>
+      <div class="mod-body open">
+        <div class="feat-group">
+          <div class="feat-group-label">日志审计</div>
+          <div class="feat-tags">
+            <span class="tag">多维检索查询</span><span class="tag">事件详情查看</span><span class="tag">日志导出</span><span class="tag">全文检索</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">风险事件</div>
+          <div class="feat-tags">
+            <span class="tag">自动风险评级</span><span class="tag">事件列表管理</span><span class="tag">事件时间线</span><span class="tag">上下文关联</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">行为基线分析</div>
+          <div class="feat-tags">
+            <span class="tag">行为基线建模</span><span class="tag">偏离基线告警</span><span class="tag">新域名访问检测</span><span class="tag">行为画像</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">攻击链分析</div>
+          <div class="feat-tags">
+            <span class="tag">多事件关联</span><span class="tag">攻击链还原</span><span class="tag">MITRE ATT&CK映射</span><span class="tag">溯源分析</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="module c-amber-mod">
+      <div class="mod-header" onclick="toggle(this)">
+        <span class="mod-title">策略与响应</span>
+        <span style="display:flex;align-items:center;gap:6px"><span class="mod-badge">响应层</span><span class="mod-arrow">▶</span></span>
+      </div>
+      <div class="mod-body">
+        <div class="feat-group">
+          <div class="feat-group-label">检测规则引擎</div>
+          <div class="feat-tags">
+            <span class="tag">自定义规则(YARA/Sigma)</span><span class="tag">规则优先级</span><span class="tag">规则测试沙箱</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">自动响应</div>
+          <div class="feat-tags">
+            <span class="tag">触发即告警</span><span class="tag">触发即隔离</span><span class="tag">触发即阻断</span><span class="tag">Playbook编排</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">白名单管理</div>
+          <div class="feat-tags">
+            <span class="tag">可信MCP白名单</span><span class="tag">可信域名白名单</span><span class="tag">可信命令白名单</span><span class="tag">白名单版本管理</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="module c-pink-mod">
+      <div class="mod-header" onclick="toggle(this)">
+        <span class="mod-title">威胁情报与知识库</span>
+        <span style="display:flex;align-items:center;gap:6px"><span class="mod-badge">情报层</span><span class="mod-arrow">▶</span></span>
+      </div>
+      <div class="mod-body">
+        <div class="feat-group">
+          <div class="feat-group-label">知识库</div>
+          <div class="feat-tags">
+            <span class="tag">AI安全漏洞库</span><span class="tag">Prompt注入CVE</span><span class="tag">恶意MCP特征库</span><span class="tag">框架漏洞库</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">威胁情报</div>
+          <div class="feat-tags">
+            <span class="tag">恶意IP/域名IOC</span><span class="tag">恶意文件Hash</span><span class="tag">情报订阅更新</span><span class="tag">情报共享</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="module c-green-mod">
+      <div class="mod-header" onclick="toggle(this)">
+        <span class="mod-title">告警、报告与平台管理</span>
+        <span style="display:flex;align-items:center;gap:6px"><span class="mod-badge">平台层</span><span class="phase">MVP</span><span class="mod-arrow">▶</span></span>
+      </div>
+      <div class="mod-body">
+        <div class="feat-group">
+          <div class="feat-group-label">告警通知</div>
+          <div class="feat-tags">
+            <span class="tag">邮件告警</span><span class="tag">Webhook推送</span><span class="tag">企微/飞书/钉钉</span><span class="tag">告警聚合去噪</span><span class="tag">On-call集成</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">报告与合规</div>
+          <div class="feat-tags">
+            <span class="tag">合规审计报告</span><span class="tag">风险态势报告</span><span class="tag">定期巡检报告</span><span class="tag">报告模板管理</span>
+          </div>
+        </div>
+        <div class="feat-group">
+          <div class="feat-group-label">平台基础</div>
+          <div class="feat-tags">
+            <span class="tag">首页Dashboard</span><span class="tag">用户权限管理</span><span class="tag">多租户支持</span><span class="tag">API开放接口</span><span class="tag">SIEM集成</span><span class="tag">系统审计日志</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="legend">
+  <div class="leg-item"><div class="leg-dot" style="background:#1D9E75"></div>发现/采集</div>
+  <div class="leg-item"><div class="leg-dot" style="background:#534AB7"></div>静态安全</div>
+  <div class="leg-item"><div class="leg-dot" style="background:#D85A30"></div>运行时安全</div>
+  <div class="leg-item"><div class="leg-dot" style="background:#BA7517"></div>响应/处置</div>
+  <div class="leg-item"><div class="leg-dot" style="background:#D4537E"></div>情报/知识库</div>
+  <div class="leg-item"><div class="leg-dot" style="background:#639922"></div>平台管理</div>
+  <div class="leg-item"><span class="phase">MVP</span><span style="margin-left:4px">第一阶段功能</span></div>
+</div>
+</div>
+
+<script>
+function toggle(header){
+  const body=header.nextElementSibling;
+  const arrow=header.querySelector('.mod-arrow');
+  const open=body.classList.toggle('open');
+  arrow.textContent=open?'▼':'▶';
+}
+</script>

@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import zipfile
@@ -175,14 +176,20 @@ async def run_scan(
         if config.OPENAI_API_BASE:
             env["OPENAI_BASE_URL"] = config.OPENAI_API_BASE  # openai SDK reads this
 
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            cwd=tmp_dir,
-            env=env,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=300)
+        # Use subprocess.run in a thread pool to avoid Windows asyncio
+        # ProactorEventLoop requirement (create_subprocess_exec fails with
+        # SelectorEventLoop, e.g. after uvicorn --reload on Windows)
+        def _run_proc():
+            return subprocess.run(
+                cmd,
+                cwd=tmp_dir,
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=300,
+            )
+
+        proc = await asyncio.to_thread(_run_proc)
 
         # novaprox writes JSON report to CWD with timestamp-based filename.
         # Skills mode uses prefix "skill_scan", MCP uses "novaprox_scan".
@@ -193,8 +200,8 @@ async def run_scan(
             reverse=True,
         )
 
-        stdout_str = stdout.decode("utf-8", errors="replace")
-        stderr_str = stderr.decode("utf-8", errors="replace")
+        stdout_str = proc.stdout.decode("utf-8", errors="replace")
+        stderr_str = proc.stderr.decode("utf-8", errors="replace")
 
         if json_files:
             report_data = json.loads(json_files[0].read_text(encoding="utf-8"))
@@ -222,7 +229,7 @@ async def run_scan(
                 },
             }
 
-    except asyncio.TimeoutError:
+    except (asyncio.TimeoutError, TimeoutError):
         return {
             "scan_type": scan_type,
             "original_filename": original_filename,
@@ -237,7 +244,7 @@ async def run_scan(
             "original_filename": original_filename,
             "target": "",
             "status": "error",
-            "error": str(e),
+            "error": repr(e),
             "report": None,
         }
     finally:
