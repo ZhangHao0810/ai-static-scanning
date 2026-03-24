@@ -7,3 +7,9 @@
 [submodule "ruoyi-frontend"]
 	path = ruoyi-frontend
 	url = https://gitcode.com/yangzongzhuan/RuoYi-Vue3.git
+[submodule "skill-scanner"]
+	path = skill-scanner
+	url = https://github.com/cisco-ai-defense/skill-scanner.git
+[submodule "mcp-scanner"]
+	path = mcp-scanner
+	url = https://github.com/cisco-ai-defense/mcp-scanner.git

@@ -47,6 +47,12 @@ AI安全-静态扫描/
 │   ├── src/                 # 源码（views、api、store、router）
 │   ├── vite.config.js       # Vite 构建配置
 │   └── package.json
+├── skill-scanner/           # Cisco Skill 安全扫描器（git submodule）
+│   ├── skill_scanner/       # 核心扫描引擎（静态规则 + YARA + AST + LLM）
+│   └── evals/               # 测试样本（safe/malicious）
+├── mcp-scanner/             # Cisco MCP 安全扫描器（git submodule）
+│   ├── mcpscanner/          # 核心扫描引擎（YARA + LLM + 行为分析）
+│   └── examples/            # 恶意 MCP Server 测试样本
 ├── scan-web/
 │   ├── backend/             # FastAPI 后端（扫描服务）
 │   │   ├── main.py          # API 入口（端口 8000）
@@ -69,11 +75,13 @@ AI安全-静态扫描/
 
 ### Git Submodule 说明
 
-本项目通过 **git submodule** 管理三个外部仓库：
+本项目通过 **git submodule** 管理五个外部仓库：
 
 | Submodule | 来源 | 用途 |
 |-----------|------|------|
-| `nova-proximity` | [GitHub](https://github.com/Nova-Hunting/nova-proximity) | AI 安全扫描引擎 |
+| `nova-proximity` | [GitHub](https://github.com/Nova-Hunting/nova-proximity) | AI 安全扫描引擎（自研集成） |
+| `skill-scanner` | [GitHub](https://github.com/cisco-ai-defense/skill-scanner) | Cisco Agent Skills 安全扫描器（对比评估） |
+| `mcp-scanner` | [GitHub](https://github.com/cisco-ai-defense/mcp-scanner) | Cisco MCP Server 安全扫描器（对比评估） |
 | `ruoyi-backend` | [Gitee](https://gitee.com/y_project/RuoYi-Vue) | 后端框架（Spring Boot + MyBatis + Spring Security） |
 | `ruoyi-frontend` | [GitCode](https://gitcode.com/yangzongzhuan/RuoYi-Vue3) | 前端框架（Vue3 + Vite + Element Plus + Pinia） |
 
