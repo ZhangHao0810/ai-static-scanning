@@ -13,3 +13,6 @@
 [submodule "mcp-scanner"]
 	path = mcp-scanner
 	url = https://github.com/cisco-ai-defense/mcp-scanner.git
+[submodule "llm-guard"]
+	path = llm-guard
+	url = https://github.com/protectai/llm-guard.git
