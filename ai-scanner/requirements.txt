@@ -1,0 +1,20 @@
+# ai-scanner 服务依赖
+fastapi>=0.110
+uvicorn>=0.27
+python-multipart>=0.0.9
+
+# LLM Guard
+llm-guard>=0.3.16
+
+# Nova Proximity 依赖
+mcp>=0.9.0
+pyyaml>=6.0
+nova-hunting
+
+# Cisco Skill Scanner 依赖
+yara-x
+python-frontmatter
+
+# Cisco MCP Scanner 依赖
+yara-python
+litellm

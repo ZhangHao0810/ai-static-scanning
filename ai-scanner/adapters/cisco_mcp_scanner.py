@@ -1,0 +1,139 @@
+"""Cisco MCP Scanner 适配器。"""
+import time
+from typing import Any
+
+from adapters.base import BaseScannerAdapter
+from models import ScanCategory, ScannerResult, SeverityLevel, UnifiedFinding
+import config
+
+
+class CiscoMCPScannerAdapter(BaseScannerAdapter):
+    name = "cisco_mcp"
+    description = "Cisco MCP Scanner（YARA + LLM + 行为分析，扫描 MCP Server 工具/提示/资源）"
+    categories = [ScanCategory.MCP]
+
+    def __init__(self):
+        self._available = False
+        try:
+            from mcpscanner import Scanner, Config  # noqa: F401
+            self._available = True
+        except ImportError:
+            pass
+
+    def is_available(self) -> bool:
+        return self._available
+
+    def _build_config(self):
+        from mcpscanner import Config as MCPConfig
+        kwargs = {}
+        if config.LLM_API_KEY:
+            kwargs["llm_provider_api_key"] = config.LLM_API_KEY
+        if config.LLM_MODEL:
+            kwargs["llm_model"] = config.LLM_MODEL
+        if config.AI_DEFENSE_API_KEY:
+            kwargs["api_key"] = config.AI_DEFENSE_API_KEY
+        if config.AI_DEFENSE_ENDPOINT:
+            kwargs["endpoint_url"] = config.AI_DEFENSE_ENDPOINT
+        return MCPConfig(**kwargs)
+
+    async def _scan_remote(
+        self,
+        server_url: str,
+        scan_tools: bool = True,
+        scan_prompts: bool = True,
+        scan_resources: bool = True,
+        analyzers: list[str] | None = None,
+    ) -> ScannerResult:
+        from mcpscanner import Scanner
+        from mcpscanner.core.models import AnalyzerEnum
+
+        start = time.time()
+        findings: list[UnifiedFinding] = []
+
+        try:
+            scanner = Scanner(self._build_config())
+
+            # 确定使用的分析器
+            analyzer_enums = []
+            if analyzers:
+                for name in analyzers:
+                    try:
+                        analyzer_enums.append(AnalyzerEnum(name.upper()))
+                    except ValueError:
+                        pass
+            if not analyzer_enums:
+                analyzer_enums = [AnalyzerEnum.YARA]
+
+            all_results = []
+            if scan_tools:
+                results = await scanner.scan_remote_server_tools(
+                    server_url, analyzers=analyzer_enums
+                )
+                all_results.extend(results)
+
+            if scan_prompts:
+                try:
+                    results = await scanner.scan_remote_server_prompts(
+                        server_url, analyzers=analyzer_enums
+                    )
+                    all_results.extend(results)
+                except Exception:
+                    pass
+
+            if scan_resources:
+                try:
+                    results = await scanner.scan_remote_server_resources(
+                        server_url, analyzers=analyzer_enums
+                    )
+                    all_results.extend(results)
+                except Exception:
+                    pass
+
+        except Exception as e:
+            return ScannerResult(
+                scanner_name=self.name,
+                is_safe=True,
+                findings=[],
+                duration_ms=round((time.time() - start) * 1000, 1),
+                error=str(e),
+            )
+
+        severity_map = {
+            "critical": SeverityLevel.CRITICAL,
+            "high": SeverityLevel.HIGH,
+            "medium": SeverityLevel.MEDIUM,
+            "low": SeverityLevel.LOW,
+            "info": SeverityLevel.INFO,
+        }
+
+        all_safe = True
+        for result in all_results:
+            if not getattr(result, "is_safe", True):
+                all_safe = False
+            for sf in getattr(result, "findings", []):
+                sev = str(getattr(sf, "severity", "medium")).lower()
+                findings.append(UnifiedFinding(
+                    severity=severity_map.get(sev, SeverityLevel.MEDIUM),
+                    category=getattr(sf, "threat_category", "mcp_threat"),
+                    title=getattr(sf, "summary", "MCP Security Finding"),
+                    description=getattr(sf, "summary", ""),
+                    source_scanner=self.name,
+                    metadata=getattr(sf, "details", {}),
+                ))
+
+        return ScannerResult(
+            scanner_name=self.name,
+            is_safe=all_safe,
+            findings=findings,
+            duration_ms=round((time.time() - start) * 1000, 1),
+        )
+
+    async def scan(self, **kwargs: Any) -> ScannerResult:
+        server_url = kwargs["server_url"]
+        return await self._scan_remote(
+            server_url=server_url,
+            scan_tools=kwargs.get("scan_tools", True),
+            scan_prompts=kwargs.get("scan_prompts", True),
+            scan_resources=kwargs.get("scan_resources", True),
+            analyzers=kwargs.get("analyzers"),
+        )

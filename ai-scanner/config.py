@@ -1,0 +1,47 @@
+"""统一配置：从 .env 文件和环境变量加载。"""
+import os
+from pathlib import Path
+
+# 加载 .env 文件（简单实现，无额外依赖）
+_env_file = Path(__file__).parent / ".env"
+if _env_file.exists():
+    for line in _env_file.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip())
+
+_BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# --- 共享 LLM 配置 ---
+LLM_API_KEY = os.getenv("LLM_API_KEY", "")
+LLM_BASE_URL = os.getenv("LLM_BASE_URL", "")
+LLM_MODEL = os.getenv("LLM_MODEL", "gpt-4o-mini")
+LLM_EVALUATOR = os.getenv("LLM_EVALUATOR", "openai")
+
+# --- Nova Proximity ---
+NOVA_PROXIMITY_DIR = os.getenv(
+    "NOVA_PROXIMITY_DIR",
+    os.path.join(_BASE_DIR, "nova-proximity"),
+)
+NOVA_SKILL_RULES = os.getenv(
+    "NOVA_SKILL_RULES",
+    os.path.join(NOVA_PROXIMITY_DIR, "skill_rules.nov"),
+)
+NOVA_MCP_RULES = os.getenv(
+    "NOVA_MCP_RULES",
+    os.path.join(NOVA_PROXIMITY_DIR, "my_rule.nov"),
+)
+
+# --- Cisco AI Defense（可选）---
+AI_DEFENSE_API_KEY = os.getenv("AI_DEFENSE_API_KEY", "")
+AI_DEFENSE_ENDPOINT = os.getenv(
+    "AI_DEFENSE_ENDPOINT",
+    "https://us.api.inspect.aidefense.security.cisco.com/api/v1",
+)
+
+# --- 服务配置 ---
+HOST = os.getenv("HOST", "0.0.0.0")
+PORT = int(os.getenv("PORT", "8080"))
+MAX_UPLOAD_SIZE = int(os.getenv("MAX_UPLOAD_SIZE", str(50 * 1024 * 1024)))
+SCAN_TIMEOUT = int(os.getenv("SCAN_TIMEOUT", "300"))

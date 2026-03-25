@@ -1,0 +1,113 @@
+"""
+AI-Scanner 统一扫描服务
+FastAPI 应用入口，聚合 LLM Guard / Nova Proximity / Cisco Skill Scanner / Cisco MCP Scanner。
+"""
+import path_setup
+path_setup.setup()
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from adapters.base import BaseScannerAdapter
+
+app = FastAPI(
+    title="AI-Scanner 统一扫描服务",
+    description="聚合多种 AI 安全扫描工具，提供统一 REST API",
+    version="1.0.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# ── 适配器注册 ───────────────────────────────────
+
+_adapters: list[BaseScannerAdapter] = []
+
+
+def _init_adapters():
+    """初始化所有适配器，导入失败则跳过。"""
+    global _adapters
+    adapter_classes = []
+
+    try:
+        from adapters.llm_guard import LLMGuardAdapter
+        adapter_classes.append(LLMGuardAdapter)
+    except Exception:
+        pass
+
+    try:
+        from adapters.nova_proximity import NovaProximityAdapter
+        adapter_classes.append(NovaProximityAdapter)
+    except Exception:
+        pass
+
+    try:
+        from adapters.cisco_skill_scanner import CiscoSkillScannerAdapter
+        adapter_classes.append(CiscoSkillScannerAdapter)
+    except Exception:
+        pass
+
+    try:
+        from adapters.cisco_mcp_scanner import CiscoMCPScannerAdapter
+        adapter_classes.append(CiscoMCPScannerAdapter)
+    except Exception:
+        pass
+
+    _adapters = [cls() for cls in adapter_classes]
+
+
+def get_adapters() -> list[BaseScannerAdapter]:
+    return _adapters
+
+
+def get_adapter(name: str) -> BaseScannerAdapter | None:
+    for a in _adapters:
+        if a.name == name:
+            return a
+    return None
+
+
+# ── 路由注册 ─────────────────────────────────────
+
+from routers import health, tasks
+app.include_router(health.router)
+app.include_router(tasks.router)
+
+# 按 Phase 逐步注册扫描路由
+try:
+    from routers import prompt
+    app.include_router(prompt.router)
+except Exception:
+    pass
+
+try:
+    from routers import skills
+    app.include_router(skills.router)
+except Exception:
+    pass
+
+try:
+    from routers import mcp
+    app.include_router(mcp.router)
+except Exception:
+    pass
+
+
+# ── 启动事件 ─────────────────────────────────────
+
+@app.on_event("startup")
+async def startup():
+    _init_adapters()
+    available = [a.name for a in _adapters if a.is_available()]
+    print(f"[ai-scanner] 已注册适配器: {[a.name for a in _adapters]}")
+    print(f"[ai-scanner] 可用适配器: {available}")
+
+
+if __name__ == "__main__":
+    import uvicorn
+    import config
+    uvicorn.run("main:app", host=config.HOST, port=config.PORT, reload=True)
