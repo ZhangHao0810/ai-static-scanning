@@ -60,11 +60,14 @@
 
 - 阶段性实施计划
 - 项目推进思路
+- Claude 输出的正式实施计划归档
 
 注意：
 
 - 计划文档可能早于当前主线澄清
 - 阅读时需要结合 `review` 中的最新结论一起理解
+- 建议 Claude 的实施计划统一放在这里，而不是散落在其他目录
+- 建议所有计划文件名都带阶段号，最好同时带子阶段号
 
 ### `docs/design/`
 
@@ -166,28 +169,31 @@
 2. `docs/phases/项目阶段总览.md`
 3. 当前活跃 `phase-xx/README.md`
 4. 当前目标子阶段文档
-5. `docs/review/统一API服务-能力边界与建设建议.md`
-6. `docs/review/四大引擎能力矩阵.md`
-7. `docs/handoff/Claude-API服务实施任务拆解.md`
-8. `docs/handoff/Claude-API服务验收清单.md`
-9. `docs/spec/统一API-OpenAPI草案.md`
-10. `docs/spec/统一API-错误码规范.md`
-11. `docs/spec/统一API-数据模型说明.md`
-12. `docs/handoff/Claude-测试与回归样本执行手册.md`
-13. `docs/handoff/Claude-开发约束与注意事项.md`
+5. 当前对应的 `docs/plan/phase-xx-x.x-Claude-实施计划.md`（如果存在）
+6. `docs/review/统一API服务-能力边界与建设建议.md`
+7. `docs/review/四大引擎能力矩阵.md`
+8. `docs/handoff/Claude-API服务实施任务拆解.md`
+9. `docs/handoff/Claude-API服务验收清单.md`
+10. `docs/spec/统一API-OpenAPI草案.md`
+11. `docs/spec/统一API-错误码规范.md`
+12. `docs/spec/统一API-数据模型说明.md`
+13. `docs/handoff/Claude-测试与回归样本执行手册.md`
+14. `docs/handoff/Claude-开发约束与注意事项.md`
 
 ### 4.2 开发代理的推荐顺序
 
 如果目标是直接开始开发，建议：
 
 1. 先看 `phases`
-2. 再看 `review`
-3. 再看 `handoff`
-4. 最后看 `spec`
+2. 再看 `plan`
+3. 再看 `review`
+4. 再看 `handoff`
+5. 最后看 `spec`
 
 原因：
 
 - `phases` 解决“当前应该推进哪一步”
+- `plan` 解决“这一步准备怎么做”
 - `review` 解决“为什么这样做”
 - `handoff` 解决“先做什么、后做什么”
 - `spec` 解决“接口大致长什么样”
@@ -208,6 +214,11 @@
 - `docs/phases/phase-01-统一API基础能力/1.5-MCP-API-Remote-v1.md`
 - `docs/phases/phase-01-统一API基础能力/1.6-鉴权-错误码与安全治理.md`
 - `docs/phases/phase-01-统一API基础能力/1.7-测试与回归基线.md`
+
+### Plan
+
+- `docs/plan/README.md`
+- `docs/plan/phase-xx-x.x-Claude-实施计划.md`（按实际新增）
 
 ### Review
 
@@ -235,6 +246,7 @@
 后续新增文档时，建议按以下规则放置：
 
 - 阶段与子阶段管理类：放 `phases`
+- 正式实施计划类：放 `plan`
 - 分析和判断类：放 `review`
 - 实施与交接类：放 `handoff`
 - 协议与接口类：放 `spec`
