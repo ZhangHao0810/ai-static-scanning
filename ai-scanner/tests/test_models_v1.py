@@ -232,6 +232,14 @@ class TestPromptScanRequest:
         with pytest.raises(ValidationError):
             PromptScanRequest(text="hello", timeout_seconds=601)
 
+    def test_engines_valid(self):
+        req = PromptScanRequest(text="hi", engines=["llm_guard", "nova"])
+        assert req.engines == [EngineName.LLM_GUARD, EngineName.NOVA]
+
+    def test_engines_invalid_rejects_typo(self):
+        with pytest.raises(ValidationError):
+            PromptScanRequest(text="hi", engines=["novaa"])
+
 
 class TestSkillsScanRequest:
     def test_input_mode_required(self):
@@ -241,6 +249,14 @@ class TestSkillsScanRequest:
     def test_defaults(self):
         req = SkillsScanRequest(input_mode="zip")
         assert req.run_async is True
+
+    def test_input_mode_invalid(self):
+        with pytest.raises(ValidationError):
+            SkillsScanRequest(input_mode="ftp")
+
+    def test_input_mode_directory(self):
+        req = SkillsScanRequest(input_mode="directory")
+        assert req.input_mode == "directory"
 
 
 class TestMCPScanRequest:
@@ -255,6 +271,18 @@ class TestMCPScanRequest:
     def test_defaults(self):
         req = MCPScanRequest(target_mode="remote")
         assert req.run_async is True
+
+    def test_target_mode_invalid(self):
+        with pytest.raises(ValidationError):
+            MCPScanRequest(target_mode="websocket")
+
+    def test_target_mode_stdio(self):
+        req = MCPScanRequest(target_mode="stdio", stdio_command=["python", "server.py"])
+        assert req.target_mode == "stdio"
+
+    def test_target_mode_static(self):
+        req = MCPScanRequest(target_mode="static", static_json={"tools": []})
+        assert req.target_mode == "static"
 
 
 class TestErrorResponse:
@@ -389,11 +417,18 @@ class TestScanSummaryCompute:
             "skill_scanner": "skipped",
         }
 
-    def test_skipped_engines_not_counted_as_failure(self):
+    def test_skipped_engines_mean_incomplete(self):
+        """skipped 引擎 → 扫描不完整 → partial_success, safe=False。"""
         engines = [_engine_ok("llm_guard"), _engine_skip("nova")]
         s = ScanSummary.compute([], engines)
-        assert s.result_semantics == ResultSemantics.NO_FINDINGS
-        assert s.overall_safe is True
+        assert s.result_semantics == ResultSemantics.PARTIAL_SUCCESS
+        assert s.overall_safe is False
+
+    def test_all_skipped_is_scan_failed(self):
+        """全部 skipped → scan_failed（没有任何引擎真正完成）。"""
+        s = ScanSummary.compute([], [_engine_skip("a"), _engine_skip("b")])
+        assert s.result_semantics == ResultSemantics.PARTIAL_SUCCESS
+        assert s.overall_safe is False
 
     def test_mixed_severities_count(self):
         findings = [
@@ -429,6 +464,15 @@ class TestSemanticSafety:
             [_engine_fail("a")],
             [_engine_ok("a"), _engine_fail("b")],
             [_engine_fail("a"), _engine_unavail("b")],
+        ]:
+            s = ScanSummary.compute([], engines)
+            assert s.overall_safe is False, f"Should be unsafe with engines: {engines}"
+
+    def test_skipped_engine_never_produces_safe(self):
+        """引擎 skipped 时 overall_safe 永远不为 True — 没扫完 ≠ 安全。"""
+        for engines in [
+            [_engine_skip("a")],
+            [_engine_ok("a"), _engine_skip("b")],
         ]:
             s = ScanSummary.compute([], engines)
             assert s.overall_safe is False, f"Should be unsafe with engines: {engines}"

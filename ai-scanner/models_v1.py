@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -147,10 +147,12 @@ class ScanSummary(BaseModel):
         """根据 findings 和引擎结果计算摘要。
 
         语义规则：
-        - 全部引擎失败 → scan_failed, safe=False
-        - 部分引擎失败 → partial_success, safe=False
-        - 全部完成且有 findings → findings_detected, safe=False
-        - 全部完成且无 findings → no_findings, safe=True
+        - 全部引擎失败/不可用 → scan_failed, safe=False
+        - 任何引擎失败/不可用/跳过 → partial_success, safe=False
+        - 全部 completed 且有 findings → findings_detected, safe=False
+        - 全部 completed 且无 findings → no_findings, safe=True
+
+        注意：skipped 视为"未完成扫描"，不能等价于安全。
         """
         # 引擎摘要
         engine_summary = {er.engine: er.status.value for er in engine_results}
@@ -159,23 +161,27 @@ class ScanSummary(BaseModel):
         completed_count = sum(
             1 for er in engine_results if er.status == EngineStatus.COMPLETED
         )
-        failed_count = sum(
+        non_completed_count = sum(
+            1 for er in engine_results if er.status != EngineStatus.COMPLETED
+        )
+        failed_or_unavail_count = sum(
             1 for er in engine_results
             if er.status in (EngineStatus.FAILED, EngineStatus.UNAVAILABLE)
         )
         total_engines = len(engine_results)
 
         # 确定结果语义
-        if total_engines == 0 or failed_count == total_engines:
+        if total_engines == 0 or failed_or_unavail_count == total_engines:
             result_semantics = ResultSemantics.SCAN_FAILED
-        elif failed_count > 0:
+        elif non_completed_count > 0:
+            # 有引擎 failed/unavailable/skipped → 扫描不完整
             result_semantics = ResultSemantics.PARTIAL_SUCCESS
         elif len(findings) > 0:
             result_semantics = ResultSemantics.FINDINGS_DETECTED
         else:
             result_semantics = ResultSemantics.NO_FINDINGS
 
-        # overall_safe 派生
+        # overall_safe 派生 — 只有全部引擎 completed 且无 findings 才为 True
         overall_safe = result_semantics == ResultSemantics.NO_FINDINGS
 
         # 严重级别统计
@@ -238,7 +244,7 @@ class PromptScanRequest(BaseModel):
 
     text: str
     run_async: bool = Field(False, alias="async")
-    engines: Optional[list[str]] = None
+    engines: Optional[list[EngineName]] = None
     engine_options: Optional[dict[str, Any]] = None
     include_raw_results: bool = False
     timeout_seconds: Optional[int] = Field(None, ge=1, le=600)
@@ -250,9 +256,9 @@ class SkillsScanRequest(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    input_mode: str  # "zip" | "directory"
+    input_mode: Literal["zip", "directory"]
     run_async: bool = Field(True, alias="async")
-    engines: Optional[list[str]] = None
+    engines: Optional[list[EngineName]] = None
     engine_options: Optional[dict[str, Any]] = None
     include_raw_results: bool = False
 
@@ -262,12 +268,12 @@ class MCPScanRequest(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    target_mode: str  # "remote" | "stdio" | "static"
+    target_mode: Literal["remote", "stdio", "static"]
     server_url: Optional[str] = None
     stdio_command: Optional[list[str]] = None
     static_json: Optional[dict[str, Any]] = None
     run_async: bool = Field(True, alias="async")
-    engines: Optional[list[str]] = None
+    engines: Optional[list[EngineName]] = None
     engine_options: Optional[dict[str, Any]] = None
     include_raw_results: bool = False
 
