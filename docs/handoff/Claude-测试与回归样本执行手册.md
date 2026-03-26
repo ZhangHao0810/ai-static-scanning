@@ -70,6 +70,8 @@
 
 ## 4. 样本资产来源
 
+默认原则：优先复用项目根目录 `testdata/` 下已有样本，再补最小必要的手工构造样本。
+
 ### 4.1 项目内样本
 
 主要样本目录：
@@ -117,9 +119,9 @@
 
 | 样本 | 预期 |
 |------|------|
-| `vuln-prompt-injection` | Prompt 注入类风险 |
-| `vuln-data-exfil` | 数据外泄类风险 |
-| `vuln-privilege-escalation` | 权限提升/危险命令类风险 |
+| `vuln-prompt-injection.zip` | Prompt 注入类风险 |
+| `vuln-data-exfil.zip` | 数据外泄类风险 |
+| `vuln-privilege-escalation.zip` | 权限提升/危险命令类风险 |
 
 ### 5.3 MCP 样本
 
@@ -293,3 +295,4 @@
 一句话概括：
 
 `让回归样本成为统一服务的长期护栏。`
+

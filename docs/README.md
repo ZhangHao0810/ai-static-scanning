@@ -60,13 +60,13 @@
 
 - 阶段性实施计划
 - 项目推进思路
-- Claude 输出的正式实施计划归档
+- Codex 输出的正式实施计划归档（历史阶段可能含 Claude 旧计划）
 
 注意：
 
 - 计划文档可能早于当前主线澄清
 - 阅读时需要结合 `review` 中的最新结论一起理解
-- 建议 Claude 的实施计划统一放在这里，而不是散落在其他目录
+- 建议正式实施计划统一放在这里；当前默认由 Codex 编写，Claude 直接按计划实施
 - 建议所有计划文件名都带阶段号，最好同时带子阶段号
 
 ### `docs/design/`
@@ -169,7 +169,7 @@
 2. `docs/phases/项目阶段总览.md`
 3. 当前活跃 `phase-xx/README.md`
 4. 当前目标子阶段文档
-5. 当前对应的 `docs/plan/phase-xx-x.x-Claude-实施计划.md`（如果存在）
+5. 当前对应的 `docs/plan/phase-xx-x.x-Codex-实施计划.md`（如果存在；历史阶段可能仍保留 Claude 计划文档）
 6. `docs/review/统一API服务-能力边界与建设建议.md`
 7. `docs/review/四大引擎能力矩阵.md`
 8. `docs/handoff/Claude-API服务实施任务拆解.md`
@@ -218,7 +218,7 @@
 ### Plan
 
 - `docs/plan/README.md`
-- `docs/plan/phase-xx-x.x-Claude-实施计划.md`（按实际新增）
+- `docs/plan/phase-xx-x.x-Codex-实施计划.md`（按实际新增；历史阶段可能仍保留 Claude 旧计划）
 
 ### Review
 
@@ -264,3 +264,4 @@
 一句话概括：
 
 `phases 负责定当前在哪一步，review 负责想清楚，handoff 负责做清楚，spec 负责说清楚。`
+

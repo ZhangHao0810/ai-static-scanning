@@ -9,9 +9,9 @@
   - 更适合作为需求分析、架构评审、测试规划输入
 - `docs/plan/`
   - 放正式实施计划
-  - 更适合归档 Claude 输出的阶段/子阶段实施计划
+  - 当前默认由 `Codex` 编写，作为 Claude 的直接实施依据
 - `docs/handoff/`
-  - 放实施拆解、执行顺序、开发约束、交接清单
+  - 放实施拆解、执行顺序、开发约束、验收清单、测试执行手册
   - 更适合作为 Claude 或其他开发代理的直接执行输入
 
 ## 建议阅读顺序
@@ -20,15 +20,21 @@
 
 1. `docs/review/统一API服务-能力边界与建设建议.md`
 2. `docs/review/四大引擎能力矩阵.md`
-3. 对应的 `docs/plan/phase-xx-x.x-Claude-实施计划.md`
+3. 对应的 `docs/plan/phase-xx-x.x-Codex-实施计划.md`
 4. `docs/handoff/Claude-API服务实施任务拆解.md`
+5. `docs/handoff/Claude-开发约束与注意事项.md`
+6. `docs/handoff/Claude-测试与回归样本执行手册.md`
+
+说明：
+- 历史阶段若只有 `Claude` 计划文档，则继续以历史文档为准
+- 当前及后续新阶段，默认以 `Codex` 计划文档为准
 
 ## 使用原则
 
 - `review` 不等于待办清单
 - `plan` 用于存放“本次准备怎么做”
 - `handoff` 不重复展开全部分析背景
-- 后续若有新的开发阶段，可继续在本目录下按主题新增交接材料
+- `Claude-测试与回归样本执行手册.md` 中的根目录 `testdata/` 是默认优先复用的测试样本来源
 
 ## 命名建议
 
@@ -38,4 +44,4 @@
 - `Claude-xxx开发约束.md`
 - `Claude-xxx验收清单.md`
 
-这样可以和分析类文档保持明显区分
+这样可以和分析类文档保持明显区分。

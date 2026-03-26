@@ -1,4 +1,4 @@
-﻿# Phase 01：统一 API 基础能力
+# Phase 01：统一 API 基础能力
 
 ## 1. 阶段目标
 本阶段目标是为 `ai-scanner` 建立统一静态扫描 API 服务的基础能力，使其具备：
@@ -34,9 +34,10 @@
 2. `docs/review/四大引擎能力矩阵.md`
 3. `docs/handoff/Claude-API服务实施任务拆解.md`
 4. `docs/handoff/Claude-开发约束与注意事项.md`
-5. `docs/spec/统一API-OpenAPI草案.md`
-6. `docs/spec/统一API-数据模型说明.md`
-7. `docs/spec/统一API-错误码规范.md`
+5. `docs/handoff/Claude-测试与回归样本执行手册.md`
+6. `docs/spec/统一API-OpenAPI草案.md`
+7. `docs/spec/统一API-数据模型说明.md`
+8. `docs/spec/统一API-错误码规范.md`
 
 ## 5. 推荐推进顺序
 建议顺序：
@@ -64,8 +65,12 @@
 - `1.4` 还能顺带把 ZIP 上传与解压安全治理的最小闭环落下来，为后续 `1.5` 打基础
 
 当前推荐流程：
-- Codex：`design`
-- Claude：先输出 `docs/plan/phase-01-1.4-Claude-实施计划.md`，再进入 `implementation`
+- Codex：已输出 `docs/plan/phase-01-1.4-Codex-实施计划.md`
+- Claude：严格按该计划进入 `implementation`
+
+测试样本建议：
+- 默认优先复用根目录 `testdata/skills/*`
+- 安全异常样本可优先使用手工构造 ZIP + `testdata/skills/*.zip` 组合验证
 
 ## 6. 阶段完成判断
 本阶段可视为完成，当且仅当：
