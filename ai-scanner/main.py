@@ -77,6 +77,10 @@ from routers import health, tasks
 app.include_router(health.router)
 app.include_router(tasks.router)
 
+# v1 路由 (Phase 1.2)
+from routers.v1_scans import router as v1_scans_router, set_repository
+app.include_router(v1_scans_router)
+
 # 按 Phase 逐步注册扫描路由
 try:
     from routers import prompt
@@ -105,6 +109,18 @@ async def startup():
     available = [a.name for a in _adapters if a.is_available()]
     print(f"[ai-scanner] 已注册适配器: {[a.name for a in _adapters]}")
     print(f"[ai-scanner] 可用适配器: {available}")
+
+    # Phase 1.2: 初始化任务仓储
+    import config
+    from repositories.sqlite import SQLiteScanTaskRepository
+
+    repo = SQLiteScanTaskRepository(config.DB_PATH)
+    await repo.initialize()
+    recovered = await repo.recover_interrupted()
+    if recovered:
+        print(f"[ai-scanner] 已恢复 {recovered} 个中断任务")
+    set_repository(repo)
+    print(f"[ai-scanner] 任务仓储已初始化: {config.DB_PATH}")
 
 
 if __name__ == "__main__":

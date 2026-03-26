@@ -40,6 +40,12 @@ AI_DEFENSE_ENDPOINT = os.getenv(
     "https://us.api.inspect.aidefense.security.cisco.com/api/v1",
 )
 
+# --- 数据库配置 ---
+DB_PATH = os.getenv(
+    "DB_PATH",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "scans.db"),
+)
+
 # --- 服务配置 ---
 HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", "8080"))
