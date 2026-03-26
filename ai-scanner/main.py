@@ -81,6 +81,12 @@ app.include_router(tasks.router)
 from routers.v1_scans import router as v1_scans_router, set_repository
 app.include_router(v1_scans_router)
 
+# v1 Prompt 路由 (Phase 1.3)
+from routers.v1_prompt import router as v1_prompt_router
+from routers.v1_prompt import set_repository as set_prompt_repository
+from routers.v1_prompt import set_get_adapter
+app.include_router(v1_prompt_router)
+
 # 按 Phase 逐步注册扫描路由
 try:
     from routers import prompt
@@ -120,6 +126,9 @@ async def startup():
     if recovered:
         print(f"[ai-scanner] 已恢复 {recovered} 个中断任务")
     set_repository(repo)
+    # Phase 1.3: 注入仓储和适配器获取函数到 v1_prompt
+    set_prompt_repository(repo)
+    set_get_adapter(get_adapter)
     print(f"[ai-scanner] 任务仓储已初始化: {config.DB_PATH}")
 
 
