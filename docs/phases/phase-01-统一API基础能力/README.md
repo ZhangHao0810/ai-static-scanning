@@ -1,4 +1,4 @@
-# Phase 1：统一 API 基础能力
+﻿# Phase 01：统一 API 基础能力
 
 ## 1. 阶段目标
 本阶段目标是为 `ai-scanner` 建立统一静态扫描 API 服务的基础能力，使其具备：
@@ -21,8 +21,8 @@
 |--------|------|------|------|
 | `1.1` | 统一数据模型与状态语义 | 固化 v1 模型、状态和结果语义 | `done` |
 | `1.2` | 任务持久化与任务接口 | 替换内存任务模型，建立稳定查询能力 | `done` |
-| `1.3` | Prompt API v1 | 建立 Prompt 同步/异步扫描路径 | `in_progress` |
-| `1.4` | Skills API v1 | 建立 Skills 异步扫描主路径 | `planned` |
+| `1.3` | Prompt API v1 | 建立 Prompt 同步/异步扫描路径 | `done` |
+| `1.4` | Skills API v1 | 建立 Skills 异步扫描主路径 | `in_progress` |
 | `1.5` | MCP API Remote v1 | 建立 MCP remote 主路径 | `planned` |
 | `1.6` | 鉴权、错误码与安全治理 | 补齐 API Key、错误码、ZIP/URL 安全 | `planned` |
 | `1.7` | 测试与回归基线 | 建立契约测试、样本回归和验收基线 | `planned` |
@@ -56,16 +56,16 @@
 - 最后完善治理与测试基线
 
 当前推荐立即推进的子阶段：
-`1.3 - Prompt API v1`
+`1.4 - Skills API v1`
 
 推荐原因：
-- `1.2` 已完成，统一任务系统已经可用
-- Prompt API 是当前最适合尽快形成演示价值的统一入口
-- 打通 `1.3` 后，项目会首次具备“统一模型 + 统一任务系统 + 统一扫描入口”的完整链路
+- `1.3` 已完成，项目已经具备可用的 Prompt v1 主入口
+- `1.4` 是把统一 API 从 Prompt 扩展到 Skills 的下一条主路径
+- `1.4` 还能顺带把 ZIP 上传与解压安全治理的最小闭环落下来，为后续 `1.5` 打基础
 
 当前推荐流程：
 - Codex：`design`
-- Claude：先输出 `docs/plan/phase-01-1.3-Claude-实施计划.md`，再进入 `implementation`
+- Claude：先输出 `docs/plan/phase-01-1.4-Claude-实施计划.md`，再进入 `implementation`
 
 ## 6. 阶段完成判断
 本阶段可视为完成，当且仅当：
