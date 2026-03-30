@@ -93,6 +93,12 @@ from routers.v1_skills import set_repository as set_skills_repository
 from routers.v1_skills import set_get_adapter as set_skills_get_adapter
 app.include_router(v1_skills_router)
 
+# v1 MCP 路由 (Phase 1.5)
+from routers.v1_mcp import router as v1_mcp_router
+from routers.v1_mcp import set_repository as set_mcp_repository
+from routers.v1_mcp import set_get_adapter as set_mcp_get_adapter
+app.include_router(v1_mcp_router)
+
 # 按 Phase 逐步注册扫描路由
 try:
     from routers import prompt
@@ -138,6 +144,9 @@ async def startup():
     # Phase 1.4: 注入仓储和适配器获取函数到 v1_skills
     set_skills_repository(repo)
     set_skills_get_adapter(get_adapter)
+    # Phase 1.5: 注入仓储和适配器获取函数到 v1_mcp
+    set_mcp_repository(repo)
+    set_mcp_get_adapter(get_adapter)
     print(f"[ai-scanner] 任务仓储已初始化: {config.DB_PATH}")
 
 

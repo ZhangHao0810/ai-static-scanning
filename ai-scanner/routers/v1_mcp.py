@@ -1,0 +1,536 @@
+"""v1 MCP 扫描路由 (Phase 1.5)。
+
+POST /v1/scans/mcp — 异步 MCP Remote 扫描，接入 mcp_scanner / nova。
+
+引擎名映射：
+  对外 v1 名        内部适配器名
+  mcp_scanner  ->  cisco_mcp
+  nova         ->  nova
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any
+
+import config as _config
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+
+from models import ScannerResult
+from models_v1 import (
+    EngineName,
+    EngineResult,
+    EngineStatus,
+    ErrorDetail,
+    ErrorResponse,
+    FindingEvidence,
+    FindingLocation,
+    ResultSemantics,
+    ScanResult,
+    ScanStatus,
+    ScanSummary,
+    ScanType,
+    SeverityLevel,
+    TaskResponse,
+    UnifiedFinding,
+)
+from repositories.base import ScanTaskRepository
+from repositories.helpers import (
+    complete_scan_task,
+    create_scan_task,
+    fail_scan_task,
+    start_scan_task,
+)
+from url_security import URLSecurityError, check_url
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(tags=["v1-mcp"])
+
+# ── 依赖注入 ─────────────────────────────────────────
+
+_repo: ScanTaskRepository | None = None
+_get_adapter_fn = None
+
+
+def set_repository(repo: ScanTaskRepository) -> None:
+    global _repo
+    _repo = repo
+
+
+def set_get_adapter(fn) -> None:
+    """注入 main.py 的 get_adapter 函数，用于获取适配器实例。"""
+    global _get_adapter_fn
+    _get_adapter_fn = fn
+
+
+def _get_repo() -> ScanTaskRepository:
+    assert _repo is not None, "Repository not initialized"
+    return _repo
+
+
+# ── 常量 ──────────────────────────────────────────────
+
+# v1 对外引擎名 -> 内部适配器名
+_MCP_ENGINE_TO_ADAPTER: dict[EngineName, str] = {
+    EngineName.MCP_SCANNER: "cisco_mcp",
+    EngineName.NOVA: "nova",
+}
+_MCP_ENGINES: set[EngineName] = set(_MCP_ENGINE_TO_ADAPTER.keys())
+
+# mcp_scanner 在 engine_options 中允许透传的参数
+_MCP_SCANNER_ALLOWED_OPTIONS = {"analyzers", "scan_tools", "scan_prompts", "scan_resources"}
+
+
+# ── severity 映射 ────────────────────────────────────
+
+_SEVERITY_MAP: dict[str, SeverityLevel] = {
+    "critical": SeverityLevel.CRITICAL,
+    "high": SeverityLevel.HIGH,
+    "medium": SeverityLevel.MEDIUM,
+    "low": SeverityLevel.LOW,
+    "info": SeverityLevel.INFO,
+    "safe": SeverityLevel.INFO,
+}
+
+
+# ── legacy -> v1 转换 ────────────────────────────────
+
+
+def convert_scanner_result(
+    engine_name: str,
+    legacy_result: ScannerResult,
+) -> tuple[list[UnifiedFinding], EngineResult]:
+    """将 legacy ScannerResult 转为 v1 UnifiedFinding 列表 + EngineResult。
+
+    engine_name 使用 v1 对外名（如 mcp_scanner），而非内部适配器名（cisco_mcp）。
+    """
+    if legacy_result.error is not None:
+        status = EngineStatus.FAILED
+    else:
+        status = EngineStatus.COMPLETED
+
+    findings: list[UnifiedFinding] = []
+    for lf in legacy_result.findings:
+        severity = _SEVERITY_MAP.get(lf.severity.value, SeverityLevel.INFO)
+
+        location = None
+        if lf.file_path or lf.line_number:
+            location = FindingLocation(
+                file_path=lf.file_path,
+                line_number=lf.line_number,
+            )
+
+        evidence = None
+        if lf.snippet or lf.rule_id:
+            evidence = FindingEvidence(
+                snippet=lf.snippet,
+                matched_rule=lf.rule_id,
+            )
+
+        findings.append(
+            UnifiedFinding(
+                engine=engine_name,
+                category=lf.category,
+                severity=severity,
+                title=lf.title,
+                description=lf.description,
+                location=location,
+                evidence=evidence,
+                remediation=lf.remediation,
+                confidence=lf.risk_score,
+                metadata=lf.metadata,
+            )
+        )
+
+    engine_result = EngineResult(
+        engine=engine_name,
+        status=status,
+        duration_ms=legacy_result.duration_ms,
+        findings_count=len(findings),
+        error=legacy_result.error,
+    )
+
+    return findings, engine_result
+
+
+# ── 引擎执行 ─────────────────────────────────────────
+
+
+async def _execute_one_engine(
+    engine_name: str,
+    adapter,
+    call_kwargs: dict[str, Any],
+    timeout: float,
+) -> ScannerResult:
+    """单引擎超时包装：成功返回 ScannerResult，超时/异常也返回 ScannerResult(error=...)。"""
+    try:
+        return await asyncio.wait_for(
+            adapter.scan(**call_kwargs),
+            timeout=timeout,
+        )
+    except asyncio.TimeoutError:
+        return ScannerResult(
+            scanner_name=engine_name,
+            is_safe=True,
+            findings=[],
+            duration_ms=timeout * 1000,
+            error="Engine timeout",
+        )
+    except Exception as exc:
+        return ScannerResult(
+            scanner_name=engine_name,
+            is_safe=True,
+            findings=[],
+            duration_ms=0,
+            error=str(exc),
+        )
+
+
+def _build_call_kwargs(
+    engine: EngineName,
+    server_url: str,
+    engine_options: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """为各引擎构造调用参数。"""
+    if engine == EngineName.MCP_SCANNER:
+        opts = (engine_options or {}).get("mcp_scanner", {})
+        kwargs: dict[str, Any] = {"server_url": server_url}
+        # 仅透传当前适配器已具备的参数，其余静默忽略
+        for key in _MCP_SCANNER_ALLOWED_OPTIONS:
+            if key in opts:
+                kwargs[key] = opts[key]
+        return kwargs
+    elif engine == EngineName.NOVA:
+        # nova 作为补扫引擎，使用适配器默认行为，不新增 per-request 契约
+        return {"scan_type": "mcp", "target": server_url}
+    return {"server_url": server_url}
+
+
+# ── 引擎选择 ─────────────────────────────────────────
+
+
+def _select_engines(
+    requested: list[EngineName] | None,
+) -> tuple[list[EngineName], list[EngineResult]]:
+    """返回 (可执行引擎列表, 不可用引擎的 synthetic EngineResult 列表)。
+
+    调用前需确保 requested 中的所有引擎已通过合法性校验（在路由层完成）。
+    去重保留原顺序。
+    """
+    if requested is not None:
+        seen: set[EngineName] = set()
+        candidates: list[EngineName] = []
+        for eng in requested:
+            if eng not in seen:
+                seen.add(eng)
+                candidates.append(eng)
+    else:
+        # 默认按固定顺序选所有 MCP 引擎，优先 mcp_scanner
+        candidates = [EngineName.MCP_SCANNER, EngineName.NOVA]
+
+    executable: list[EngineName] = []
+    unavailable_results: list[EngineResult] = []
+
+    for eng in candidates:
+        adapter_name = _MCP_ENGINE_TO_ADAPTER[eng]
+        adapter = _get_adapter_fn(adapter_name) if _get_adapter_fn else None
+        if adapter is not None and adapter.is_available():
+            executable.append(eng)
+        elif requested is not None:
+            # 显式指定但不可用 -> synthetic EngineResult
+            unavailable_results.append(
+                EngineResult(
+                    engine=eng.value,
+                    status=EngineStatus.UNAVAILABLE,
+                    duration_ms=0.0,
+                    findings_count=0,
+                    error="Engine is unavailable",
+                )
+            )
+
+    return executable, unavailable_results
+
+
+# ── 核心扫描流程 ─────────────────────────────────────
+
+
+async def _run_scan(
+    scan_id: str,
+    server_url: str,
+    executable_engines: list[EngineName],
+    unavailable_engine_results: list[EngineResult],
+    engine_options: dict[str, Any] | None,
+    include_raw_results: bool,
+    timeout: float,
+) -> ScanResult:
+    """执行引擎扫描、转换、聚合，返回 ScanResult。"""
+    tasks = []
+    for eng in executable_engines:
+        adapter_name = _MCP_ENGINE_TO_ADAPTER[eng]
+        adapter = _get_adapter_fn(adapter_name)
+        call_kwargs = _build_call_kwargs(eng, server_url, engine_options)
+        tasks.append(_execute_one_engine(eng.value, adapter, call_kwargs, timeout))
+
+    legacy_results: list[ScannerResult] = await asyncio.gather(*tasks)
+
+    all_findings: list[UnifiedFinding] = []
+    all_engine_results: list[EngineResult] = list(unavailable_engine_results)
+    raw_results: dict[str, Any] = {}
+
+    for eng, legacy_res in zip(executable_engines, legacy_results):
+        findings, engine_result = convert_scanner_result(eng.value, legacy_res)
+        all_findings.extend(findings)
+        all_engine_results.append(engine_result)
+        if include_raw_results:
+            raw_results[eng.value] = legacy_res.model_dump()
+
+    summary = ScanSummary.compute(all_findings, all_engine_results)
+
+    _STATUS_MAP = {
+        ResultSemantics.NO_FINDINGS: ScanStatus.COMPLETED,
+        ResultSemantics.FINDINGS_DETECTED: ScanStatus.COMPLETED,
+        ResultSemantics.PARTIAL_SUCCESS: ScanStatus.PARTIAL_SUCCESS,
+        ResultSemantics.SCAN_FAILED: ScanStatus.FAILED,
+    }
+    scan_status = _STATUS_MAP[summary.result_semantics]
+
+    return ScanResult(
+        scan_id=scan_id,
+        scan_type=ScanType.MCP,
+        status=scan_status,
+        summary=summary,
+        findings=all_findings,
+        engine_results=all_engine_results,
+        raw_results=raw_results if include_raw_results else None,
+        warnings=[],
+    )
+
+
+# ── 异步后台任务 ─────────────────────────────────────
+
+
+async def _background_scan(
+    scan_id: str,
+    server_url: str,
+    executable_engines: list[EngineName],
+    unavailable_engine_results: list[EngineResult],
+    engine_options: dict[str, Any] | None,
+    include_raw_results: bool,
+    timeout: float,
+) -> None:
+    """异步模式的后台扫描任务，带顶层 try/except 兜底。"""
+    repo = _get_repo()
+    try:
+        await start_scan_task(repo, scan_id)
+
+        result = await _run_scan(
+            scan_id,
+            server_url,
+            executable_engines,
+            unavailable_engine_results,
+            engine_options,
+            include_raw_results,
+            timeout,
+        )
+
+        if result.status == ScanStatus.FAILED:
+            await fail_scan_task(repo, scan_id, "All engines failed", result)
+        else:
+            await complete_scan_task(repo, scan_id, result, result.status)
+
+    except Exception as exc:
+        logger.exception("Background MCP scan %s failed unexpectedly", scan_id)
+        try:
+            await fail_scan_task(repo, scan_id, f"Unexpected error: {exc}")
+        except Exception:
+            logger.exception("Failed to mark task %s as failed", scan_id)
+
+
+# ── 辅助 ─────────────────────────────────────────────
+
+
+def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
+    detail = ErrorDetail(code=code, message=message)
+    return JSONResponse(
+        status_code=status_code,
+        content={"detail": ErrorResponse(error=detail).model_dump()},
+    )
+
+
+# ── 路由 ─────────────────────────────────────────────
+
+
+@router.post("/v1/scans/mcp")
+async def scan_mcp(request: Request):
+    """POST /v1/scans/mcp — 异步 MCP Remote 扫描。
+
+    1.5 只支持 target_mode=remote、只支持异步模式。
+    URL 安全检查：非法 URL / 私网 / SSRF 均被拦截。
+    """
+    # ── 解析 JSON 请求体 ──
+    try:
+        body = await request.json()
+    except Exception:
+        return _error_response(400, "INVALID_REQUEST_BODY", "Request body must be valid JSON")
+
+    if not isinstance(body, dict):
+        return _error_response(400, "INVALID_REQUEST_BODY", "Request body must be a JSON object")
+
+    # ── target_mode 校验 ──
+    target_mode = body.get("target_mode")
+    if target_mode is None:
+        return _error_response(400, "MISSING_REQUIRED_FIELD", "Field 'target_mode' is required")
+    if target_mode != "remote":
+        return _error_response(
+            400,
+            "UNSUPPORTED_TARGET_MODE",
+            f"Target mode '{target_mode}' is not supported. Only 'remote' is supported in v1.",
+        )
+
+    # ── server_url 校验 ──
+    server_url = body.get("server_url")
+    if not server_url or not isinstance(server_url, str) or not server_url.strip():
+        return _error_response(
+            400,
+            "MISSING_REQUIRED_FIELD",
+            "Field 'server_url' is required for remote mode",
+        )
+    server_url = server_url.strip()
+
+    # ── async 校验（1.5 只支持异步） ──
+    async_value = body.get("async")
+    if async_value is not None:
+        # 支持布尔值和字符串
+        if isinstance(async_value, bool):
+            if not async_value:
+                return _error_response(
+                    400,
+                    "INVALID_FIELD_VALUE",
+                    "Synchronous mode is not supported for MCP scanning in v1; omit 'async' or set to true",
+                )
+        elif isinstance(async_value, str):
+            normalized = async_value.strip().lower()
+            if normalized in ("false", "0", "no"):
+                return _error_response(
+                    400,
+                    "INVALID_FIELD_VALUE",
+                    "Synchronous mode is not supported for MCP scanning in v1; omit 'async' or set to true",
+                )
+            elif normalized not in ("true", "1", "yes"):
+                return _error_response(
+                    400,
+                    "INVALID_FIELD_VALUE",
+                    f"Invalid value for 'async': {async_value!r}. Expected true or false.",
+                )
+        else:
+            return _error_response(
+                400,
+                "INVALID_FIELD_VALUE",
+                f"Invalid value for 'async': {async_value!r}. Expected true or false.",
+            )
+
+    # ── engines 解析与校验 ──
+    raw_engines = body.get("engines")
+    requested_engines: list[EngineName] | None = None
+    if raw_engines is not None:
+        if not isinstance(raw_engines, list):
+            return _error_response(400, "INVALID_FIELD_VALUE", "Field 'engines' must be a list")
+        requested_engines = []
+        for name in raw_engines:
+            if not isinstance(name, str):
+                return _error_response(400, "UNSUPPORTED_ENGINE", f"Unknown engine: {name!r}")
+            try:
+                eng = EngineName(name)
+            except ValueError:
+                return _error_response(400, "UNSUPPORTED_ENGINE", f"Unknown engine: '{name}'")
+            if eng not in _MCP_ENGINES:
+                return _error_response(
+                    400,
+                    "UNSUPPORTED_ENGINE",
+                    f"Engine '{name}' is not supported for MCP scanning",
+                )
+            requested_engines.append(eng)
+
+    # ── engine_options 校验 ──
+    raw_engine_options = body.get("engine_options")
+    parsed_engine_options: dict[str, Any] | None = None
+    if raw_engine_options is not None:
+        if not isinstance(raw_engine_options, dict):
+            return _error_response(
+                400,
+                "INVALID_FIELD_VALUE",
+                "engine_options must be a valid JSON object",
+            )
+        parsed_engine_options = raw_engine_options
+
+    # ── include_raw_results 严格 bool 校验 ──
+    raw_include = body.get("include_raw_results", False)
+    if not isinstance(raw_include, bool):
+        return _error_response(
+            400,
+            "INVALID_FIELD_VALUE",
+            "Field 'include_raw_results' must be a boolean",
+        )
+    include_raw_results: bool = raw_include
+
+    # ── URL 安全检查 ──
+    try:
+        server_url = check_url(server_url)
+    except URLSecurityError as exc:
+        _URL_HTTP_MAP = {
+            "INVALID_URL": 400,
+            "UNSUPPORTED_URL_SCHEME": 400,
+            "PRIVATE_NETWORK_BLOCKED": 403,
+            "SSRF_BLOCKED": 403,
+        }
+        http_status = _URL_HTTP_MAP.get(exc.error_code, 400)
+        return _error_response(http_status, exc.error_code, exc.message)
+
+    # ── 引擎选择 ──
+    executable, unavailable_results = _select_engines(requested_engines)
+
+    if not executable and not unavailable_results:
+        return _error_response(503, "ENGINE_UNAVAILABLE", "No available engines for MCP scanning")
+
+    if not executable:
+        return _error_response(503, "ENGINE_UNAVAILABLE", "All requested engines are unavailable")
+
+    timeout = float(_config.SCAN_TIMEOUT)
+
+    # ── request_meta ──
+    request_meta = {
+        "engines": [e.value for e in executable] + [er.engine for er in unavailable_results],
+        "server_url": server_url,
+        "target_mode": "remote",
+        "async": True,
+        "include_raw_results": include_raw_results,
+        "requested_engines_explicit": requested_engines is not None,
+    }
+
+    repo = _get_repo()
+    task = await create_scan_task(repo, ScanType.MCP, request_meta)
+
+    asyncio.create_task(
+        _background_scan(
+            task.scan_id,
+            server_url,
+            executable,
+            unavailable_results,
+            parsed_engine_options,
+            include_raw_results,
+            timeout,
+        )
+    )
+
+    return JSONResponse(
+        status_code=202,
+        content=TaskResponse(
+            scan_id=task.scan_id,
+            scan_type=ScanType.MCP,
+            status=ScanStatus.QUEUED,
+            message="Scan task created, use GET /v1/scans/{scan_id} to check status",
+        ).model_dump(),
+    )

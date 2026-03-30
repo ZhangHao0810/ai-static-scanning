@@ -1,0 +1,1238 @@
+"""Phase 1.5: POST /v1/scans/mcp 路由测试。
+
+覆盖：
+  A. 请求与输入校验
+  B. URL 安全
+  C. 异步任务
+  D. 引擎选择与聚合
+  E. 引擎参数透传
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+import os
+from typing import Any
+from unittest.mock import patch, AsyncMock, MagicMock
+
+import pytest
+from httpx import AsyncClient, ASGITransport
+
+# 确保 ai-scanner 目录在路径中
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+import path_setup
+path_setup.setup()
+
+from models import ScannerResult, UnifiedFinding as LegacyFinding
+from models import SeverityLevel as LegacySeverityLevel
+from models_v1 import ScanStatus, ScanType, EngineName, EngineStatus
+
+
+# ── Mock 适配器 ────────────────────────────────────────
+
+
+class MockAdapter:
+    """可配置的 Mock 适配器。"""
+
+    def __init__(self, name: str, available: bool = True, result: ScannerResult | None = None):
+        self.name = name
+        self._available = available
+        self._result = result or ScannerResult(
+            scanner_name=name,
+            is_safe=True,
+            findings=[],
+            duration_ms=10.0,
+        )
+
+    def is_available(self) -> bool:
+        return self._available
+
+    async def scan(self, **kwargs) -> ScannerResult:
+        return self._result
+
+
+class SlowAdapter:
+    """超时模拟适配器。"""
+
+    def __init__(self, name: str, delay: float = 10.0):
+        self.name = name
+        self._delay = delay
+
+    def is_available(self) -> bool:
+        return True
+
+    async def scan(self, **kwargs) -> ScannerResult:
+        await asyncio.sleep(self._delay)
+        return ScannerResult(
+            scanner_name=self.name,
+            is_safe=True,
+            findings=[],
+            duration_ms=self._delay * 1000,
+        )
+
+
+class ErrorAdapter:
+    """抛异常的 Mock 适配器。"""
+
+    def __init__(self, name: str, error_message: str = "Scan failed"):
+        self.name = name
+        self._error_message = error_message
+
+    def is_available(self) -> bool:
+        return True
+
+    async def scan(self, **kwargs) -> ScannerResult:
+        raise RuntimeError(self._error_message)
+
+
+class KwargsCapturingAdapter:
+    """记录 scan() 调用参数的适配器。"""
+
+    def __init__(self, name: str):
+        self.name = name
+        self.captured_kwargs: dict[str, Any] = {}
+
+    def is_available(self) -> bool:
+        return True
+
+    async def scan(self, **kwargs) -> ScannerResult:
+        self.captured_kwargs = kwargs
+        return ScannerResult(
+            scanner_name=self.name,
+            is_safe=True,
+            findings=[],
+            duration_ms=5.0,
+        )
+
+
+# ── App 工厂 ──────────────────────────────────────────
+
+
+async def _setup_app(adapters: dict[str, Any] | None = None):
+    """创建测试用 FastAPI app，直接注入仓储和 mock 适配器（不依赖 startup 事件）。"""
+    import tempfile
+    from fastapi import FastAPI
+    from repositories.sqlite import SQLiteScanTaskRepository
+    from routers.v1_mcp import router as mcp_router, set_repository, set_get_adapter
+    from routers.v1_scans import router as scans_router, set_repository as set_scans_repo
+
+    _adapters = adapters or {}
+
+    def get_adapter(name: str):
+        return _adapters.get(name)
+
+    # 使用真实临时文件（避免 :memory: 路径处理问题）
+    tmp_fd, tmp_path = tempfile.mkstemp(suffix=".db", prefix="test_mcp_")
+    os.close(tmp_fd)
+    repo = SQLiteScanTaskRepository(tmp_path)
+    await repo.initialize()
+
+    # 注入全局依赖（在 include_router 之前，确保路由处理时已可用）
+    set_repository(repo)
+    set_get_adapter(get_adapter)
+    set_scans_repo(repo)
+
+    app = FastAPI()
+    app.include_router(mcp_router)
+    app.include_router(scans_router)
+
+    return app, repo
+
+
+def _make_app(adapters: dict[str, Any] | None = None):
+    """同步包装，在当前事件循环中完成应用初始化。"""
+    return asyncio.get_event_loop().run_until_complete(_setup_app(adapters))
+
+
+_PUBLIC_URL = "http://8.8.8.8:9090"
+_PUBLIC_URL_2 = "https://example.com:8080"
+
+
+async def _poll_until_done(client: AsyncClient, scan_id: str, max_attempts: int = 20) -> dict:
+    """轮询 GET /v1/scans/{scan_id} 直到状态不为 queued/running。"""
+    for _ in range(max_attempts):
+        resp = await client.get(f"/v1/scans/{scan_id}")
+        data = resp.json()
+        status = data.get("status")
+        if status not in ("queued", "running"):
+            return data
+        await asyncio.sleep(0.05)
+    return data
+
+
+# ══════════════════════════════════════════════════════
+# A. 请求与输入校验
+# ══════════════════════════════════════════════════════
+
+
+class TestRequestValidation:
+    """A. 请求与输入校验"""
+
+    def test_target_mode_not_remote_returns_unsupported(self):
+        """target_mode != remote -> UNSUPPORTED_TARGET_MODE"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "stdio", "server_url": _PUBLIC_URL},
+                )
+                assert resp.status_code == 400
+                err = resp.json()["detail"]["error"]
+                assert err["code"] == "UNSUPPORTED_TARGET_MODE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_target_mode_static_returns_unsupported(self):
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "static", "server_url": _PUBLIC_URL},
+                )
+                assert resp.status_code == 400
+                assert resp.json()["detail"]["error"]["code"] == "UNSUPPORTED_TARGET_MODE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_missing_target_mode_returns_missing_required_field(self):
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"server_url": _PUBLIC_URL},
+                )
+                assert resp.status_code == 400
+                assert resp.json()["detail"]["error"]["code"] == "MISSING_REQUIRED_FIELD"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_missing_server_url_returns_missing_required_field(self):
+        """缺少 server_url -> MISSING_REQUIRED_FIELD"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote"},
+                )
+                assert resp.status_code == 400
+                assert resp.json()["detail"]["error"]["code"] == "MISSING_REQUIRED_FIELD"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_empty_server_url_returns_missing_required_field(self):
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": "  "},
+                )
+                assert resp.status_code == 400
+                assert resp.json()["detail"]["error"]["code"] == "MISSING_REQUIRED_FIELD"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_async_false_returns_invalid_field_value(self):
+        """async=false -> INVALID_FIELD_VALUE"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": _PUBLIC_URL, "async": False},
+                )
+                assert resp.status_code == 400
+                assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_async_false_string_returns_invalid_field_value(self):
+        """async="false" -> INVALID_FIELD_VALUE"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": _PUBLIC_URL, "async": "false"},
+                )
+                assert resp.status_code == 400
+                assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_async_0_returns_invalid_field_value(self):
+        """async="0" -> INVALID_FIELD_VALUE"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": _PUBLIC_URL, "async": "0"},
+                )
+                assert resp.status_code == 400
+                assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_async_abc_returns_invalid_field_value(self):
+        """async="abc" -> INVALID_FIELD_VALUE"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": _PUBLIC_URL, "async": "abc"},
+                )
+                assert resp.status_code == 400
+                assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_async_true_is_accepted(self):
+        """async=true -> 允许（返回 202）"""
+        adapter = MockAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            with patch("url_security.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("8.8.8.8", None))]):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    resp = await client.post(
+                        "/v1/scans/mcp",
+                        json={"target_mode": "remote", "server_url": _PUBLIC_URL, "async": True},
+                    )
+                    assert resp.status_code == 202
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_unsupported_engine_returns_error(self):
+        """不支持的引擎 -> UNSUPPORTED_ENGINE"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "engines": ["llm_guard"],
+                    },
+                )
+                assert resp.status_code == 400
+                assert resp.json()["detail"]["error"]["code"] == "UNSUPPORTED_ENGINE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_unknown_engine_returns_error(self):
+        """未知引擎名 -> UNSUPPORTED_ENGINE"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "engines": ["fake_engine"],
+                    },
+                )
+                assert resp.status_code == 400
+                assert resp.json()["detail"]["error"]["code"] == "UNSUPPORTED_ENGINE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_engines_deduplication(self):
+        """重复引擎去重后仍正常处理"""
+        adapter = MockAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            with patch("url_security.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("8.8.8.8", None))]):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    resp = await client.post(
+                        "/v1/scans/mcp",
+                        json={
+                            "target_mode": "remote",
+                            "server_url": _PUBLIC_URL,
+                            "engines": ["mcp_scanner", "mcp_scanner"],
+                        },
+                    )
+                    assert resp.status_code == 202
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_engine_options_array_returns_invalid(self):
+        """engine_options=[] -> INVALID_FIELD_VALUE"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "engine_options": [],
+                    },
+                )
+                assert resp.status_code == 400
+                assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_engine_options_string_returns_invalid(self):
+        """engine_options="abc" -> INVALID_FIELD_VALUE"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "engine_options": "abc",
+                    },
+                )
+                assert resp.status_code == 400
+                assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_engine_options_object_is_accepted(self):
+        """engine_options={} -> 正常"""
+        adapter = MockAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            with patch("url_security.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("8.8.8.8", None))]):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    resp = await client.post(
+                        "/v1/scans/mcp",
+                        json={
+                            "target_mode": "remote",
+                            "server_url": _PUBLIC_URL,
+                            "engine_options": {},
+                        },
+                    )
+                    assert resp.status_code == 202
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_invalid_json_body_returns_error(self):
+        """非 JSON 请求体 -> INVALID_REQUEST_BODY"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    content=b"not json",
+                    headers={"Content-Type": "application/json"},
+                )
+                assert resp.status_code == 400
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_all_engines_unavailable_returns_503(self):
+        """所有请求引擎均不可用 -> 503 ENGINE_UNAVAILABLE"""
+        adapter = MockAdapter("cisco_mcp", available=False)
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "engines": ["mcp_scanner"],
+                    },
+                )
+                assert resp.status_code == 503
+                assert resp.json()["detail"]["error"]["code"] == "ENGINE_UNAVAILABLE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_no_adapters_registered_returns_503(self):
+        """无适配器注册 -> 503 ENGINE_UNAVAILABLE"""
+        app, _ = _make_app({})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": _PUBLIC_URL},
+                )
+                assert resp.status_code == 503
+                assert resp.json()["detail"]["error"]["code"] == "ENGINE_UNAVAILABLE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+
+# ══════════════════════════════════════════════════════
+# B. URL 安全
+# ══════════════════════════════════════════════════════
+
+
+class TestURLSecurity:
+    """B. URL 安全校验"""
+
+    def test_invalid_url_no_scheme_returns_invalid_url(self):
+        """没有 scheme 的 URL -> INVALID_URL"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": "not-a-url"},
+                )
+                assert resp.status_code == 400
+                assert resp.json()["detail"]["error"]["code"] == "INVALID_URL"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_invalid_url_empty_hostname_returns_invalid_url(self):
+        """空 hostname -> INVALID_URL"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": "http://"},
+                )
+                assert resp.status_code == 400
+                assert resp.json()["detail"]["error"]["code"] == "INVALID_URL"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_unsupported_scheme_ftp_returns_error(self):
+        """ftp:// scheme -> UNSUPPORTED_URL_SCHEME"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": "ftp://example.com/mcp"},
+                )
+                assert resp.status_code == 400
+                assert resp.json()["detail"]["error"]["code"] == "UNSUPPORTED_URL_SCHEME"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_unsupported_scheme_file_returns_error(self):
+        """file:// scheme -> UNSUPPORTED_URL_SCHEME"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": "file:///etc/passwd"},
+                )
+                assert resp.status_code == 400
+                assert resp.json()["detail"]["error"]["code"] == "UNSUPPORTED_URL_SCHEME"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_localhost_hostname_is_blocked(self):
+        """localhost -> PRIVATE_NETWORK_BLOCKED, 403"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": "http://localhost:8080/mcp"},
+                )
+                assert resp.status_code == 403
+                assert resp.json()["detail"]["error"]["code"] == "PRIVATE_NETWORK_BLOCKED"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_loopback_ipv4_is_blocked(self):
+        """127.0.0.1 -> PRIVATE_NETWORK_BLOCKED, 403"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": "http://127.0.0.1:8080/mcp"},
+                )
+                assert resp.status_code == 403
+                assert resp.json()["detail"]["error"]["code"] == "PRIVATE_NETWORK_BLOCKED"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_loopback_ipv6_is_blocked(self):
+        """::1 -> PRIVATE_NETWORK_BLOCKED, 403"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": "http://[::1]:8080/mcp"},
+                )
+                assert resp.status_code == 403
+                assert resp.json()["detail"]["error"]["code"] == "PRIVATE_NETWORK_BLOCKED"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_private_ip_192_168_is_blocked(self):
+        """192.168.x.x -> PRIVATE_NETWORK_BLOCKED, 403"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": "http://192.168.1.1:8080/mcp"},
+                )
+                assert resp.status_code == 403
+                assert resp.json()["detail"]["error"]["code"] == "PRIVATE_NETWORK_BLOCKED"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_private_ip_10_x_is_blocked(self):
+        """10.x.x.x -> PRIVATE_NETWORK_BLOCKED, 403"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": "http://10.0.0.1/mcp"},
+                )
+                assert resp.status_code == 403
+                assert resp.json()["detail"]["error"]["code"] == "PRIVATE_NETWORK_BLOCKED"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_private_ip_172_16_is_blocked(self):
+        """172.16.x.x -> PRIVATE_NETWORK_BLOCKED, 403"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": "http://172.16.0.1/mcp"},
+                )
+                assert resp.status_code == 403
+                assert resp.json()["detail"]["error"]["code"] == "PRIVATE_NETWORK_BLOCKED"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_domain_resolving_to_private_ip_is_blocked(self):
+        """域名解析到私网 -> SSRF_BLOCKED, 403"""
+        app, _ = _make_app({"cisco_mcp": MockAdapter("cisco_mcp")})
+
+        async def _run():
+            # mock DNS 解析返回私网地址
+            mock_addrinfo = [(2, 1, 6, "", ("192.168.1.1", None))]
+            with patch("url_security.socket.getaddrinfo", return_value=mock_addrinfo):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    resp = await client.post(
+                        "/v1/scans/mcp",
+                        json={"target_mode": "remote", "server_url": "http://internal.corp.com/mcp"},
+                    )
+                    assert resp.status_code == 403
+                    assert resp.json()["detail"]["error"]["code"] == "SSRF_BLOCKED"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_domain_resolving_to_loopback_is_blocked(self):
+        """域名解析到 127.0.0.1 -> SSRF_BLOCKED, 403"""
+        app, _ = _make_app({"cisco_mcp": MockAdapter("cisco_mcp")})
+
+        async def _run():
+            mock_addrinfo = [(2, 1, 6, "", ("127.0.0.1", None))]
+            with patch("url_security.socket.getaddrinfo", return_value=mock_addrinfo):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    resp = await client.post(
+                        "/v1/scans/mcp",
+                        json={"target_mode": "remote", "server_url": "http://evil.com/mcp"},
+                    )
+                    assert resp.status_code == 403
+                    assert resp.json()["detail"]["error"]["code"] == "SSRF_BLOCKED"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_public_url_is_accepted(self):
+        """公网合法 URL 可通过（8.8.8.8 是公网地址）"""
+        adapter = MockAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": _PUBLIC_URL},
+                )
+                assert resp.status_code == 202
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_public_domain_with_public_dns_is_accepted(self):
+        """公网域名解析到公网 IP -> 通过"""
+        adapter = MockAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            # mock DNS 解析返回公网地址
+            mock_addrinfo = [(2, 1, 6, "", ("93.184.216.34", None))]
+            with patch("url_security.socket.getaddrinfo", return_value=mock_addrinfo):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    resp = await client.post(
+                        "/v1/scans/mcp",
+                        json={"target_mode": "remote", "server_url": "http://example.com/mcp"},
+                    )
+                    assert resp.status_code == 202
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_dns_resolution_failure_returns_invalid_url(self):
+        """DNS 解析失败 -> fail-closed, 返回 400 INVALID_URL"""
+        import socket as _socket
+        app, _ = _make_app({"cisco_mcp": MockAdapter("cisco_mcp")})
+
+        async def _run():
+            with patch("url_security.socket.getaddrinfo", side_effect=_socket.gaierror("name resolution failed")):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    resp = await client.post(
+                        "/v1/scans/mcp",
+                        json={"target_mode": "remote", "server_url": "http://unresolvable-host.example.invalid/mcp"},
+                    )
+                    assert resp.status_code == 400
+                    assert resp.json()["detail"]["error"]["code"] == "INVALID_URL"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+
+# ══════════════════════════════════════════════════════
+# C. 异步任务
+# ══════════════════════════════════════════════════════
+
+
+class TestAsyncTask:
+    """C. 异步任务"""
+
+    def test_returns_202_with_task_response(self):
+        """202 返回 TaskResponse"""
+        adapter = MockAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": _PUBLIC_URL},
+                )
+                assert resp.status_code == 202
+                data = resp.json()
+                assert "scan_id" in data
+                assert data["scan_type"] == "mcp"
+                assert data["status"] == "queued"
+                assert "GET /v1/scans/" in data["message"]
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_completed_task_is_queryable(self):
+        """后台完成后状态可查询"""
+        adapter = MockAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": _PUBLIC_URL},
+                )
+                scan_id = resp.json()["scan_id"]
+                task = await _poll_until_done(client, scan_id)
+                assert task["status"] in ("completed", "partial_success", "failed")
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_completed_result_is_queryable(self):
+        """完成后结果可通过 GET /v1/scans/{id}/result 查询"""
+        from models import UnifiedFinding as LF
+        from models import SeverityLevel as LegacySev
+
+        finding = LF(
+            rule_id="test-rule",
+            title="Test Finding",
+            description="A test finding",
+            severity=LegacySev.HIGH,
+            category="test",
+            source_scanner="cisco_mcp",
+        )
+        result = ScannerResult(
+            scanner_name="cisco_mcp",
+            is_safe=False,
+            findings=[finding],
+            duration_ms=15.0,
+        )
+        adapter = MockAdapter("cisco_mcp", result=result)
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": _PUBLIC_URL},
+                )
+                scan_id = resp.json()["scan_id"]
+                await _poll_until_done(client, scan_id)
+
+                result_resp = await client.get(f"/v1/scans/{scan_id}/result")
+                assert result_resp.status_code == 200
+                result_data = result_resp.json()
+                assert result_data["scan_type"] == "mcp"
+                assert result_data["findings"] is not None
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_partial_success_when_one_engine_fails(self):
+        """部分引擎失败时结果为 partial_success"""
+        mcp_adapter = MockAdapter("cisco_mcp")
+        nova_adapter = ErrorAdapter("nova", "nova scan error")
+        app, _ = _make_app({"cisco_mcp": mcp_adapter, "nova": nova_adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "engines": ["mcp_scanner", "nova"],
+                    },
+                )
+                scan_id = resp.json()["scan_id"]
+                task = await _poll_until_done(client, scan_id)
+                assert task["status"] == "partial_success"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_all_failed_marks_task_as_failed(self):
+        """所有引擎失败 -> 任务状态为 failed"""
+        error_adapter = ErrorAdapter("cisco_mcp", "scan error")
+        app, _ = _make_app({"cisco_mcp": error_adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "engines": ["mcp_scanner"],
+                    },
+                )
+                scan_id = resp.json()["scan_id"]
+                task = await _poll_until_done(client, scan_id)
+                assert task["status"] == "failed"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_engine_timeout_marks_result_failed(self):
+        """引擎超时后结果不为 completed（timeout -> engine error -> partial or failed）"""
+        slow = SlowAdapter("cisco_mcp", delay=10.0)
+        app, _ = _make_app({"cisco_mcp": slow})
+
+        async def _run():
+            with patch("routers.v1_mcp._config.SCAN_TIMEOUT", 0.1):
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    resp = await client.post(
+                        "/v1/scans/mcp",
+                        json={
+                            "target_mode": "remote",
+                            "server_url": _PUBLIC_URL,
+                            "engines": ["mcp_scanner"],
+                        },
+                    )
+                    scan_id = resp.json()["scan_id"]
+                    task = await _poll_until_done(client, scan_id)
+                    assert task["status"] == "failed"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+
+# ══════════════════════════════════════════════════════
+# D. 引擎选择与聚合
+# ══════════════════════════════════════════════════════
+
+
+class TestEngineSelection:
+    """D. 引擎选择与聚合"""
+
+    def test_default_uses_available_engines(self):
+        """未传 engines -> 使用可用引擎"""
+        adapter = MockAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": _PUBLIC_URL},
+                )
+                assert resp.status_code == 202
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_explicit_unavailable_engine_generates_synthetic_result(self):
+        """显式指定不可用引擎 -> synthetic UNAVAILABLE + 任务可完成"""
+        mcp_adapter = MockAdapter("cisco_mcp")
+        nova_adapter = MockAdapter("nova", available=False)
+        app, _ = _make_app({"cisco_mcp": mcp_adapter, "nova": nova_adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "engines": ["mcp_scanner", "nova"],
+                    },
+                )
+                assert resp.status_code == 202
+                scan_id = resp.json()["scan_id"]
+                await _poll_until_done(client, scan_id)
+
+                result_resp = await client.get(f"/v1/scans/{scan_id}/result")
+                result_data = result_resp.json()
+                engine_results = result_data.get("engine_results", [])
+                nova_result = next((r for r in engine_results if r["engine"] == "nova"), None)
+                assert nova_result is not None
+                assert nova_result["status"] == "unavailable"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_mcp_scanner_name_maps_to_cisco_mcp(self):
+        """mcp_scanner 命名正确映射到内部适配器 cisco_mcp"""
+        capturing = KwargsCapturingAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": capturing})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "engines": ["mcp_scanner"],
+                    },
+                )
+                scan_id = resp.json()["scan_id"]
+                await _poll_until_done(client, scan_id)
+                # 确认适配器被调用（有 captured_kwargs）
+                assert "server_url" in capturing.captured_kwargs
+                assert capturing.captured_kwargs["server_url"] == _PUBLIC_URL
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_aggregation_uses_scan_summary_compute(self):
+        """聚合语义来自 ScanSummary.compute()"""
+        from models import UnifiedFinding as LF
+        from models import SeverityLevel as LegacySev
+
+        finding = LF(
+            rule_id="mcp-vuln",
+            title="MCP Vuln",
+            description="desc",
+            severity=LegacySev.HIGH,
+            category="mcp",
+            source_scanner="cisco_mcp",
+        )
+        result = ScannerResult(
+            scanner_name="cisco_mcp",
+            is_safe=False,
+            findings=[finding],
+            duration_ms=10.0,
+        )
+        adapter = MockAdapter("cisco_mcp", result=result)
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "engines": ["mcp_scanner"],
+                    },
+                )
+                scan_id = resp.json()["scan_id"]
+                task = await _poll_until_done(client, scan_id)
+                assert task["status"] == "completed"
+
+                result_resp = await client.get(f"/v1/scans/{scan_id}/result")
+                data = result_resp.json()
+                assert data["summary"]["overall_safe"] is False
+                assert data["summary"]["total_findings"] == 1
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_no_findings_marks_overall_safe(self):
+        """无 findings -> overall_safe=True"""
+        adapter = MockAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "engines": ["mcp_scanner"],
+                    },
+                )
+                scan_id = resp.json()["scan_id"]
+                await _poll_until_done(client, scan_id)
+
+                result_resp = await client.get(f"/v1/scans/{scan_id}/result")
+                data = result_resp.json()
+                assert data["summary"]["overall_safe"] is True
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+
+# ══════════════════════════════════════════════════════
+# E. 引擎参数透传
+# ══════════════════════════════════════════════════════
+
+
+class TestEngineOptions:
+    """E. 引擎参数透传"""
+
+    def test_mcp_scanner_analyzers_passthrough(self):
+        """mcp_scanner.analyzers 透传"""
+        capturing = KwargsCapturingAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": capturing})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "engines": ["mcp_scanner"],
+                        "engine_options": {
+                            "mcp_scanner": {"analyzers": ["tool_analyzer", "prompt_analyzer"]}
+                        },
+                    },
+                )
+                assert resp.status_code == 202
+                scan_id = resp.json()["scan_id"]
+                await _poll_until_done(client, scan_id)
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_mcp_scanner_scan_tools_passthrough(self):
+        """scan_tools 透传到适配器"""
+        capturing = KwargsCapturingAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": capturing})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "engines": ["mcp_scanner"],
+                        "engine_options": {
+                            "mcp_scanner": {
+                                "scan_tools": True,
+                                "scan_prompts": False,
+                                "scan_resources": True,
+                            }
+                        },
+                    },
+                )
+                assert resp.status_code == 202
+                scan_id = resp.json()["scan_id"]
+                await _poll_until_done(client, scan_id)
+                assert capturing.captured_kwargs.get("scan_tools") is True
+                assert capturing.captured_kwargs.get("scan_prompts") is False
+                assert capturing.captured_kwargs.get("scan_resources") is True
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_nova_as_supplementary_engine(self):
+        """nova 作为补扫引擎接入"""
+        mcp_adapter = MockAdapter("cisco_mcp")
+        nova_adapter = MockAdapter("nova")
+        app, _ = _make_app({"cisco_mcp": mcp_adapter, "nova": nova_adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "engines": ["mcp_scanner", "nova"],
+                    },
+                )
+                assert resp.status_code == 202
+                scan_id = resp.json()["scan_id"]
+                task = await _poll_until_done(client, scan_id)
+                assert task["status"] in ("completed", "partial_success")
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_include_raw_results_returns_raw_data(self):
+        """include_raw_results=true -> 结果中包含 raw_results"""
+        adapter = MockAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "engines": ["mcp_scanner"],
+                        "include_raw_results": True,
+                    },
+                )
+                scan_id = resp.json()["scan_id"]
+                await _poll_until_done(client, scan_id)
+
+                result_resp = await client.get(f"/v1/scans/{scan_id}/result")
+                data = result_resp.json()
+                assert data.get("raw_results") is not None
+                assert "mcp_scanner" in data["raw_results"]
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_include_raw_results_false_omits_raw_data(self):
+        """include_raw_results=false -> 结果中不返回 raw_results"""
+        adapter = MockAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "engines": ["mcp_scanner"],
+                        "include_raw_results": False,
+                    },
+                )
+                scan_id = resp.json()["scan_id"]
+                await _poll_until_done(client, scan_id)
+
+                result_resp = await client.get(f"/v1/scans/{scan_id}/result")
+                data = result_resp.json()
+                assert data.get("raw_results") is None
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_include_raw_results_string_false_returns_invalid(self):
+        """include_raw_results="false" -> 400 INVALID_FIELD_VALUE"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "include_raw_results": "false",
+                    },
+                )
+                assert resp.status_code == 400
+                assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_include_raw_results_string_true_returns_invalid(self):
+        """include_raw_results="true" -> 400 INVALID_FIELD_VALUE"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "include_raw_results": "true",
+                    },
+                )
+                assert resp.status_code == 400
+                assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_include_raw_results_int_1_returns_invalid(self):
+        """include_raw_results=1 (int) -> 400 INVALID_FIELD_VALUE"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "include_raw_results": 1,
+                    },
+                )
+                assert resp.status_code == 400
+                assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_include_raw_results_int_0_returns_invalid(self):
+        """include_raw_results=0 (int) -> 400 INVALID_FIELD_VALUE"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "include_raw_results": 0,
+                    },
+                )
+                assert resp.status_code == 400
+                assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
