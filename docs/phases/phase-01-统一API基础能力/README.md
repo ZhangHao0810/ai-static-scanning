@@ -1,4 +1,4 @@
-﻿# Phase 01：统一 API 基础能力
+# Phase 01：统一 API 基础能力
 
 ## 1. 阶段目标
 本阶段目标是为 `ai-scanner` 建立统一静态扫描 API 服务的基础能力，使其具备：
@@ -14,7 +14,7 @@
 
 当前流程状态：
 
-`analysis`
+`implementation`
 
 ## 3. 子阶段列表
 | 子阶段 | 名称 | 目标 | 状态 |
@@ -38,6 +38,7 @@
 6. `docs/spec/统一API-OpenAPI草案.md`
 7. `docs/spec/统一API-数据模型说明.md`
 8. `docs/spec/统一API-错误码规范.md`
+9. `docs/plan/phase-01-1.6-Codex-实施计划.md`
 
 ## 5. 推荐推进顺序
 建议顺序：
@@ -63,8 +64,8 @@
 - `1.6` 将承接已有 ZIP / URL 安全基线，把服务从“可用”推进到“可治理、可发布”
 
 当前推荐流程：
-- Codex：进入 `1.6` 分析，输出正式实施计划
-- Claude：等待 `1.6` 正式实施计划，不提前扩张实现范围
+- Codex：维护 `1.6` 正式实施计划、验收口径与后续复审文档
+- Claude：按 `docs/plan/phase-01-1.6-Codex-实施计划.md` 实施代码，不提前扩张实现范围
 
 测试样本建议：
 - 根目录 `testdata/prompts/*`、`testdata/skills/*`、`testdata/mcp/*` 继续作为统一回归样本资产
