@@ -45,3 +45,9 @@
 - `Claude-xxx验收清单.md`
 
 这样可以和分析类文档保持明显区分。
+
+## 协作规约
+
+建议所有新 session 在开始工作前优先阅读：
+
+- `docs/handoff/Codex-Claude-协作规约.md`

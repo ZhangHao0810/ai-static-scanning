@@ -97,3 +97,14 @@ phase-阶段号-子阶段号-Codex-实施计划.md
 并且默认遵循：
 
 `Codex 写计划，Claude 按计划实施。`
+
+## 7. Commit 约定
+
+当前默认分工：
+
+- `Codex` 负责 `docs/` 下主线文档与计划文档的 commit
+- `Claude` 负责代码实现相关 commit
+
+详细规约见：
+
+- `docs/handoff/Codex-Claude-协作规约.md`

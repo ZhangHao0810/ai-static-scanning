@@ -265,3 +265,14 @@
 
 `phases 负责定当前在哪一步，review 负责想清楚，handoff 负责做清楚，spec 负责说清楚。`
 
+
+## 协作补充
+
+当前项目默认遵循：
+
+- `Codex` 负责方案、文档、复审，以及 `docs/` 下文档 commit
+- `Claude` 负责代码实现，以及代码相关 commit
+
+详见：
+
+- `docs/handoff/Codex-Claude-协作规约.md`
