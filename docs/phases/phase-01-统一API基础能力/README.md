@@ -1,4 +1,4 @@
-# Phase 01：统一 API 基础能力
+﻿# Phase 01：统一 API 基础能力
 
 ## 1. 阶段目标
 本阶段目标是为 `ai-scanner` 建立统一静态扫描 API 服务的基础能力，使其具备：
@@ -6,15 +6,15 @@
 - 明确的 v1 API 契约
 - 可持久化的任务模型
 - Prompt / Skills / MCP 三类主扫描入口
-- 基础安全治理
+- 基础安全治理能力
 - 可测试、可验收的服务骨架
 
 ## 2. 当前状态
-`in_progress`
+当前状态：`in_progress`
 
 当前流程状态：
 
-`implementation`
+`analysis`
 
 ## 3. 子阶段列表
 | 子阶段 | 名称 | 目标 | 状态 |
@@ -23,8 +23,8 @@
 | `1.2` | 任务持久化与任务接口 | 替换内存任务模型，建立稳定查询能力 | `done` |
 | `1.3` | Prompt API v1 | 建立 Prompt 同步/异步扫描路径 | `done` |
 | `1.4` | Skills API v1 | 建立 Skills 异步扫描主路径 | `done` |
-| `1.5` | MCP API Remote v1 | 建立 MCP remote 主路径 | `in_progress` |
-| `1.6` | 鉴权、错误码与安全治理 | 补齐 API Key、错误码、ZIP/URL 安全 | `planned` |
+| `1.5` | MCP API Remote v1 | 建立 MCP remote 主路径 | `done` |
+| `1.6` | 鉴权、错误码与安全治理 | 补齐 API Key、错误码、ZIP/URL 安全 | `in_progress` |
 | `1.7` | 测试与回归基线 | 建立契约测试、样本回归和验收基线 | `planned` |
 
 ## 4. 输入文档
@@ -52,26 +52,24 @@
 原因：
 - 先定模型
 - 再定任务系统
-- 再尽快打通最可演示的主入口
-- 再补另外两类扫描接口
-- 最后完善治理与测试基线
+- 再尽快打通三条 `/v1/` 主入口
+- 再收口服务治理和测试基线
 
-当前推荐立即推进的子阶段：
-`1.5 - MCP API Remote v1`
+当前推荐立即推进的子阶段：`1.6 - 鉴权、错误码与安全治理`
 
 推荐原因：
-- `1.4` 已完成，统一 API 已具备 Prompt 与 Skills 两条稳定主路径
-- `1.5` 是补齐第三条 `/v1/` 主扫描入口的关键步骤
-- `1.5` 会同步固化 remote URL 的最小安全治理，为后续 `1.6` 打下基线
+- `1.5` 已完成，统一 API 已具备 Prompt / Skills / MCP 三条 `/v1/` 主扫描路径
+- 当前最影响第三方对外可发布性的短板是鉴权、错误码收敛与安全治理收口
+- `1.6` 将承接已有 ZIP / URL 安全基线，把服务从“可用”推进到“可治理、可发布”
 
 当前推荐流程：
-- Codex：已输出 `docs/plan/phase-01-1.5-Codex-实施计划.md`
-- Claude：严格按该计划进入 `implementation`
+- Codex：进入 `1.6` 分析，输出正式实施计划
+- Claude：等待 `1.6` 正式实施计划，不提前扩张实现范围
 
 测试样本建议：
-- remote 路由测试以 URL 安全和 mocked adapter 为主
-- 根目录 `testdata/mcp/*` 作为后续 MCP 回归样本资产优先复用
-- `testdata/mcp/vuln-tool-poisoning/server.py` 与 `testdata/mcp/vuln-data-exfil/server.py` 应纳入后续 MCP 扩展模式回归
+- 根目录 `testdata/prompts/*`、`testdata/skills/*`、`testdata/mcp/*` 继续作为统一回归样本资产
+- `1.6` 优先补齐错误码、鉴权与安全治理测试边界
+- `1.7` 再系统化收敛契约测试、样本回归和验收清单
 
 ## 6. 阶段完成判断
 本阶段可视为完成，当且仅当：
