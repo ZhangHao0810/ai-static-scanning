@@ -14,7 +14,7 @@
 
 当前流程状态：
 
-`design`
+`implementation`
 
 ## 3. 子阶段列表
 | 子阶段 | 名称 | 目标 | 状态 |
@@ -22,8 +22,8 @@
 | `1.1` | 统一数据模型与状态语义 | 固化 v1 模型、状态和结果语义 | `done` |
 | `1.2` | 任务持久化与任务接口 | 替换内存任务模型，建立稳定查询能力 | `done` |
 | `1.3` | Prompt API v1 | 建立 Prompt 同步/异步扫描路径 | `done` |
-| `1.4` | Skills API v1 | 建立 Skills 异步扫描主路径 | `in_progress` |
-| `1.5` | MCP API Remote v1 | 建立 MCP remote 主路径 | `planned` |
+| `1.4` | Skills API v1 | 建立 Skills 异步扫描主路径 | `done` |
+| `1.5` | MCP API Remote v1 | 建立 MCP remote 主路径 | `in_progress` |
 | `1.6` | 鉴权、错误码与安全治理 | 补齐 API Key、错误码、ZIP/URL 安全 | `planned` |
 | `1.7` | 测试与回归基线 | 建立契约测试、样本回归和验收基线 | `planned` |
 
@@ -57,20 +57,21 @@
 - 最后完善治理与测试基线
 
 当前推荐立即推进的子阶段：
-`1.4 - Skills API v1`
+`1.5 - MCP API Remote v1`
 
 推荐原因：
-- `1.3` 已完成，项目已经具备可用的 Prompt v1 主入口
-- `1.4` 是把统一 API 从 Prompt 扩展到 Skills 的下一条主路径
-- `1.4` 还能顺带把 ZIP 上传与解压安全治理的最小闭环落下来，为后续 `1.5` 打基础
+- `1.4` 已完成，统一 API 已具备 Prompt 与 Skills 两条稳定主路径
+- `1.5` 是补齐第三条 `/v1/` 主扫描入口的关键步骤
+- `1.5` 会同步固化 remote URL 的最小安全治理，为后续 `1.6` 打下基线
 
 当前推荐流程：
-- Codex：已输出 `docs/plan/phase-01-1.4-Codex-实施计划.md`
+- Codex：已输出 `docs/plan/phase-01-1.5-Codex-实施计划.md`
 - Claude：严格按该计划进入 `implementation`
 
 测试样本建议：
-- 默认优先复用根目录 `testdata/skills/*`
-- 安全异常样本可优先使用手工构造 ZIP + `testdata/skills/*.zip` 组合验证
+- remote 路由测试以 URL 安全和 mocked adapter 为主
+- 根目录 `testdata/mcp/*` 作为后续 MCP 回归样本资产优先复用
+- `testdata/mcp/vuln-tool-poisoning/server.py` 与 `testdata/mcp/vuln-data-exfil/server.py` 应纳入后续 MCP 扩展模式回归
 
 ## 6. 阶段完成判断
 本阶段可视为完成，当且仅当：
