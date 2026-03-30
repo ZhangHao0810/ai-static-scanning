@@ -96,6 +96,7 @@
 - 新增 `API_KEYS`
 - `API_KEYS` 采用逗号分隔的静态 key 列表，支持未来平滑扩展为带 `id` 的记录
 - 鉴权请求头固定使用 `X-API-Key`
+- `1.6` 只接受 `X-API-Key`，不兼容 `Authorization: Bearer ...`
 
 本阶段行为约定：
 
@@ -106,6 +107,7 @@
 兼容性要求：
 
 - 可以保留 `API_AUTH_ENABLED=false` 的本地开发模式
+- 当 `API_AUTH_ENABLED=true` 且 `API_KEYS` 为空时，服务应在启动阶段直接失败，不允许静默放开，也不允许进入语义不明确的“全部拒绝”状态
 - 但自动化测试必须覆盖 `API_AUTH_ENABLED=true` 时的拒绝和放行路径
 
 ### 4.3 统一错误响应必须改为顶层 `error`
@@ -156,7 +158,8 @@
 - 每个请求自动生成 `request_id`
 - 若调用方已传入 `X-Request-ID`，可复用
 - 错误响应中回填 `request_id`
-- 响应头中返回 `X-Request-ID`
+- 所有 `/v1/*` 响应头中返回 `X-Request-ID`
+- 成功响应体不要求为 `request_id` 额外扩展返回模型
 
 理由：
 
@@ -284,7 +287,26 @@
 
 不允许查询接口继续维持旧的 `HTTPException(detail=...)` 输出差异。
 
+### 6.5 标准错误消息口径
+
+对外默认消息建议固定为稳定文案，避免把底层异常文本直接拼进响应：
+
+- `UNAUTHORIZED` -> `Missing API key`
+- `INVALID_API_KEY` -> `Invalid API key`
+- `ENGINE_TIMEOUT` -> `Engine execution timed out`
+- `ENGINE_EXECUTION_FAILED` -> `Engine execution failed`
+
+如需补充 `details`，应补结构化信息，不应直接透传原始堆栈或第三方异常字符串。
+
 ## 7. 测试计划
+
+### 7.0 测试文件落点
+
+- 新增 `ai-scanner/tests/test_auth_v1.py`
+- 更新 `ai-scanner/tests/test_router_v1_prompt.py`
+- 更新 `ai-scanner/tests/test_router_v1_skills.py`
+- 更新 `ai-scanner/tests/test_router_v1_mcp.py`
+- 更新 `ai-scanner/tests/test_router_v1_scans.py`
 
 ### 7.1 鉴权测试
 
