@@ -1,6 +1,6 @@
 """API Key 鉴权依赖（Phase 1.6）。
 
-仅应用于 /v1/* 路径；legacy /api/* 保持原行为不变。
+仅应用于 /v1/* 路径；legacy /api/* 已于 Phase 1.8 完全下线。
 """
 from __future__ import annotations
 
