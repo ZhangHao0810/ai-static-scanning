@@ -5,10 +5,17 @@ FastAPI 应用入口，聚合 LLM Guard / Nova Proximity / Cisco Skill Scanner /
 import path_setup
 path_setup.setup()
 
-from fastapi import FastAPI
+import uuid
+import logging
+
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from adapters.base import BaseScannerAdapter
+from api_errors import register_exception_handlers
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="AI-Scanner 统一扫描服务",
@@ -22,6 +29,22 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+class _RequestIDMiddleware(BaseHTTPMiddleware):
+    """为每个请求注入 request_id，并在响应头中返回。"""
+
+    async def dispatch(self, request: Request, call_next):
+        request_id = request.headers.get("X-Request-ID") or f"req_{uuid.uuid4().hex[:12]}"
+        request.state.request_id = request_id
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request_id
+        return response
+
+
+app.add_middleware(_RequestIDMiddleware)
+
+register_exception_handlers(app)
 
 # ── 适配器注册 ───────────────────────────────────
 
@@ -123,6 +146,15 @@ except Exception:
 
 @app.on_event("startup")
 async def startup():
+    # Phase 1.6: 鉴权启动校验
+    import config
+    if config.API_AUTH_ENABLED and not config.API_KEYS:
+        raise RuntimeError(
+            "API_AUTH_ENABLED=true but API_KEYS is empty. "
+            "Refusing to start to avoid undefined auth behavior. "
+            "Either set API_KEYS or disable API_AUTH_ENABLED."
+        )
+
     _init_adapters()
     available = [a.name for a in _adapters if a.is_available()]
     print(f"[ai-scanner] 已注册适配器: {[a.name for a in _adapters]}")

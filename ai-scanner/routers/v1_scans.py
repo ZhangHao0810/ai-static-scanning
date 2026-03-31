@@ -1,4 +1,4 @@
-"""v1 任务查询路由 (Phase 1.2)。
+"""v1 任务查询路由 (Phase 1.2 / 1.6)。
 
 提供：
 - GET /v1/scans/{scan_id}        — 查询任务状态
@@ -7,13 +7,13 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends
 
+from api_errors import ApiError
+from auth import require_api_key
 from models_v1 import (
     EngineResult,
     EngineStatus,
-    ErrorDetail,
-    ErrorResponse,
     ResultSemantics,
     ScanResult,
     ScanStatus,
@@ -52,54 +52,27 @@ _TERMINAL_STATES = {
 # ── 路由 ──────────────────────────────────────────────
 
 
-@router.get("/{scan_id}", response_model=ScanTask)
+@router.get("/{scan_id}", response_model=ScanTask, dependencies=[Depends(require_api_key)])
 async def get_scan_task(scan_id: str):
     """查询任务状态。"""
     repo = _get_repo()
     task = await repo.get_task(scan_id)
     if task is None:
-        raise HTTPException(
-            status_code=404,
-            detail=ErrorResponse(
-                error=ErrorDetail(
-                    code="SCAN_NOT_FOUND",
-                    message="Scan task not found",
-                    scan_id=scan_id,
-                )
-            ).model_dump(),
-        )
+        raise ApiError("SCAN_NOT_FOUND", "Scan task not found", scan_id=scan_id)
     return task
 
 
-@router.get("/{scan_id}/result", response_model=ScanResult)
+@router.get("/{scan_id}/result", response_model=ScanResult, dependencies=[Depends(require_api_key)])
 async def get_scan_result(scan_id: str):
     """查询扫描结果。仅终态可查。"""
     repo = _get_repo()
     task = await repo.get_task(scan_id)
     if task is None:
-        raise HTTPException(
-            status_code=404,
-            detail=ErrorResponse(
-                error=ErrorDetail(
-                    code="SCAN_NOT_FOUND",
-                    message="Scan task not found",
-                    scan_id=scan_id,
-                )
-            ).model_dump(),
-        )
+        raise ApiError("SCAN_NOT_FOUND", "Scan task not found", scan_id=scan_id)
 
     # 非终态 → 409
     if task.status not in _TERMINAL_STATES:
-        raise HTTPException(
-            status_code=409,
-            detail=ErrorResponse(
-                error=ErrorDetail(
-                    code="SCAN_NOT_READY",
-                    message="Scan is still in progress",
-                    scan_id=scan_id,
-                )
-            ).model_dump(),
-        )
+        raise ApiError("SCAN_NOT_READY", "Scan is still in progress", scan_id=scan_id)
 
     # 查询结果
     result = await repo.get_result(scan_id)
@@ -124,13 +97,8 @@ async def get_scan_result(scan_id: str):
         )
 
     # completed/partial_success 却无结果 → 数据不一致，返回 500
-    raise HTTPException(
-        status_code=500,
-        detail=ErrorResponse(
-            error=ErrorDetail(
-                code="RESULT_DATA_MISSING",
-                message="Task is marked as completed but result data is missing, possible data corruption",
-                scan_id=scan_id,
-            )
-        ).model_dump(),
+    raise ApiError(
+        "RESULT_DATA_MISSING",
+        "Task is marked as completed but result data is missing, possible data corruption",
+        scan_id=scan_id,
     )

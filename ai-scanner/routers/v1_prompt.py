@@ -1,4 +1,4 @@
-"""v1 Prompt 扫描路由 (Phase 1.3)。
+"""v1 Prompt 扫描路由 (Phase 1.3 / 1.6)。
 
 POST /v1/scans/prompt — 同步/异步 Prompt 扫描，接入 llm_guard / nova。
 """
@@ -9,16 +9,16 @@ import asyncio
 import logging
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Response
+from fastapi import APIRouter, BackgroundTasks, Depends
 from fastapi.responses import JSONResponse
 
+from api_errors import ApiError
+from auth import require_api_key
 from models import ScannerResult, SeverityLevel as LegacySeverityLevel
 from models_v1 import (
     EngineName,
     EngineResult,
     EngineStatus,
-    ErrorDetail,
-    ErrorResponse,
     FindingEvidence,
     FindingLocation,
     PromptScanRequest,
@@ -152,27 +152,29 @@ async def _execute_one_engine(
     call_kwargs: dict[str, Any],
     timeout: float,
 ) -> ScannerResult:
-    """单引擎超时包装：成功返回 ScannerResult，超时/异常也返回 ScannerResult(error=...)。"""
+    """单引擎超时包装：成功返回 ScannerResult，超时/异常也返回 ScannerResult(error=稳定错误码)。"""
     try:
         return await asyncio.wait_for(
             adapter.scan(**call_kwargs),
             timeout=timeout,
         )
     except asyncio.TimeoutError:
+        logger.warning("Engine %s timed out after %.1fs", engine_name, timeout)
         return ScannerResult(
             scanner_name=engine_name,
             is_safe=True,
             findings=[],
             duration_ms=timeout * 1000,
-            error="Engine timeout",
+            error="Engine execution timed out",
         )
-    except Exception as exc:
+    except Exception:
+        logger.exception("Engine %s raised an unexpected exception", engine_name)
         return ScannerResult(
             scanner_name=engine_name,
             is_safe=True,
             findings=[],
             duration_ms=0,
-            error=str(exc),
+            error="Engine execution failed",
         )
 
 
@@ -323,10 +325,10 @@ async def _background_scan(
             await fail_scan_task(repo, scan_id, "All engines failed", result)
         else:
             await complete_scan_task(repo, scan_id, result, result.status)
-    except Exception as exc:
+    except Exception:
         logger.exception("Background scan %s failed unexpectedly", scan_id)
         try:
-            await fail_scan_task(repo, scan_id, f"Unexpected error: {exc}")
+            await fail_scan_task(repo, scan_id, "INTERNAL_ERROR")
         except Exception:
             logger.exception("Failed to mark task %s as failed", scan_id)
 
@@ -334,15 +336,7 @@ async def _background_scan(
 # ── 路由 ─────────────────────────────────────────────
 
 
-def _error_response(status_code: int, code: str, message: str, **kwargs) -> JSONResponse:
-    detail = ErrorDetail(code=code, message=message, **kwargs)
-    return JSONResponse(
-        status_code=status_code,
-        content={"detail": ErrorResponse(error=detail).model_dump()},
-    )
-
-
-@router.post("/v1/scans/prompt")
+@router.post("/v1/scans/prompt", dependencies=[Depends(require_api_key)])
 async def scan_prompt(
     request: PromptScanRequest,
     background_tasks: BackgroundTasks,
@@ -351,19 +345,19 @@ async def scan_prompt(
 
     # ── 业务校验 ──
     if not request.text.strip():
-        return _error_response(400, "EMPTY_INPUT", "Text must not be empty or whitespace-only")
+        raise ApiError("EMPTY_INPUT", "Text must not be empty or whitespace-only")
 
     if len(request.text) > _MAX_TEXT_LENGTH:
-        return _error_response(413, "TEXT_TOO_LONG", f"Text length exceeds maximum of {_MAX_TEXT_LENGTH} characters")
+        raise ApiError("TEXT_TOO_LONG", f"Text length exceeds maximum of {_MAX_TEXT_LENGTH} characters")
 
     # ── 引擎选择 ──
     executable, unavailable_results, err = _select_engines(request)
 
     if err is not None:
-        return _error_response(400, "UNSUPPORTED_ENGINE", err)
+        raise ApiError("UNSUPPORTED_ENGINE", err)
 
     if not executable:
-        return _error_response(503, "ENGINE_UNAVAILABLE", "No available engines for prompt scanning")
+        raise ApiError("ENGINE_UNAVAILABLE", "No available engines for prompt scanning")
 
     # ── request_meta ──
     request_meta = {
@@ -398,9 +392,10 @@ async def scan_prompt(
 
         try:
             result = await _run_scan(task.scan_id, request, executable, unavailable_results)
-        except Exception as exc:
-            await fail_scan_task(repo, task.scan_id, f"Unexpected error: {exc}")
-            return _error_response(500, "INTERNAL_ERROR", f"Scan execution failed: {exc}")
+        except Exception:
+            logger.exception("Sync scan %s failed unexpectedly", task.scan_id)
+            await fail_scan_task(repo, task.scan_id, "INTERNAL_ERROR")
+            raise ApiError("INTERNAL_ERROR", "Scan execution failed")
 
         if result.status == ScanStatus.FAILED:
             await fail_scan_task(repo, task.scan_id, "All engines failed", result)

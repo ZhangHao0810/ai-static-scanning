@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
+from api_errors import register_exception_handlers
 from models_v1 import (
     EngineResult,
     EngineStatus,
@@ -50,6 +51,7 @@ def app_and_repo(tmp_db):
         repo = SQLiteScanTaskRepository(tmp_db)
         await repo.initialize()
         app = FastAPI()
+        register_exception_handlers(app)
         set_repository(repo)
         app.include_router(router)
         return app, repo
@@ -126,7 +128,7 @@ class TestGetTask:
                 resp = await client.get("/v1/scans/nonexistent-id")
             assert resp.status_code == 404
             data = resp.json()
-            assert data["detail"]["error"]["code"] == "SCAN_NOT_FOUND"
+            assert data["error"]["code"] == "SCAN_NOT_FOUND"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -165,7 +167,7 @@ class TestGetResult:
                 resp = await client.get(f"/v1/scans/{task.scan_id}/result")
             assert resp.status_code == 409
             data = resp.json()
-            assert data["detail"]["error"]["code"] == "SCAN_NOT_READY"
+            assert data["error"]["code"] == "SCAN_NOT_READY"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -179,7 +181,7 @@ class TestGetResult:
                 resp = await client.get(f"/v1/scans/{task.scan_id}/result")
             assert resp.status_code == 409
             data = resp.json()
-            assert data["detail"]["error"]["code"] == "SCAN_NOT_READY"
+            assert data["error"]["code"] == "SCAN_NOT_READY"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -212,7 +214,7 @@ class TestGetResult:
                 resp = await client.get("/v1/scans/nonexistent/result")
             assert resp.status_code == 404
             data = resp.json()
-            assert data["detail"]["error"]["code"] == "SCAN_NOT_FOUND"
+            assert data["error"]["code"] == "SCAN_NOT_FOUND"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -234,7 +236,7 @@ class TestGetResult:
                 resp = await client.get(f"/v1/scans/{task.scan_id}/result")
             assert resp.status_code == 500
             data = resp.json()
-            assert data["detail"]["error"]["code"] == "RESULT_DATA_MISSING"
+            assert data["error"]["code"] == "RESULT_DATA_MISSING"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -254,6 +256,6 @@ class TestGetResult:
                 resp = await client.get(f"/v1/scans/{task.scan_id}/result")
             assert resp.status_code == 500
             data = resp.json()
-            assert data["detail"]["error"]["code"] == "RESULT_DATA_MISSING"
+            assert data["error"]["code"] == "RESULT_DATA_MISSING"
 
         asyncio.get_event_loop().run_until_complete(_run())

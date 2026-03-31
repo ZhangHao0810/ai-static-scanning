@@ -1,4 +1,4 @@
-"""v1 MCP 扫描路由 (Phase 1.5)。
+"""v1 MCP 扫描路由 (Phase 1.5 / 1.6)。
 
 POST /v1/scans/mcp — 异步 MCP Remote 扫描，接入 mcp_scanner / nova。
 
@@ -15,16 +15,16 @@ import logging
 from typing import Any
 
 import config as _config
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
+from api_errors import ApiError, url_error_to_api_error
+from auth import require_api_key
 from models import ScannerResult
 from models_v1 import (
     EngineName,
     EngineResult,
     EngineStatus,
-    ErrorDetail,
-    ErrorResponse,
     FindingEvidence,
     FindingLocation,
     ResultSemantics,
@@ -165,27 +165,29 @@ async def _execute_one_engine(
     call_kwargs: dict[str, Any],
     timeout: float,
 ) -> ScannerResult:
-    """单引擎超时包装：成功返回 ScannerResult，超时/异常也返回 ScannerResult(error=...)。"""
+    """单引擎超时包装：成功返回 ScannerResult，超时/异常也返回 ScannerResult(error=稳定错误码)。"""
     try:
         return await asyncio.wait_for(
             adapter.scan(**call_kwargs),
             timeout=timeout,
         )
     except asyncio.TimeoutError:
+        logger.warning("Engine %s timed out after %.1fs", engine_name, timeout)
         return ScannerResult(
             scanner_name=engine_name,
             is_safe=True,
             findings=[],
             duration_ms=timeout * 1000,
-            error="Engine timeout",
+            error="Engine execution timed out",
         )
-    except Exception as exc:
+    except Exception:
+        logger.exception("Engine %s raised an unexpected exception", engine_name)
         return ScannerResult(
             scanner_name=engine_name,
             is_safe=True,
             findings=[],
             duration_ms=0,
-            error=str(exc),
+            error="Engine execution failed",
         )
 
 
@@ -198,13 +200,11 @@ def _build_call_kwargs(
     if engine == EngineName.MCP_SCANNER:
         opts = (engine_options or {}).get("mcp_scanner", {})
         kwargs: dict[str, Any] = {"server_url": server_url}
-        # 仅透传当前适配器已具备的参数，其余静默忽略
         for key in _MCP_SCANNER_ALLOWED_OPTIONS:
             if key in opts:
                 kwargs[key] = opts[key]
         return kwargs
     elif engine == EngineName.NOVA:
-        # nova 作为补扫引擎，使用适配器默认行为，不新增 per-request 契约
         return {"scan_type": "mcp", "target": server_url}
     return {"server_url": server_url}
 
@@ -240,7 +240,6 @@ def _select_engines(
         if adapter is not None and adapter.is_available():
             executable.append(eng)
         elif requested is not None:
-            # 显式指定但不可用 -> synthetic EngineResult
             unavailable_results.append(
                 EngineResult(
                     engine=eng.value,
@@ -341,29 +340,18 @@ async def _background_scan(
         else:
             await complete_scan_task(repo, scan_id, result, result.status)
 
-    except Exception as exc:
+    except Exception:
         logger.exception("Background MCP scan %s failed unexpectedly", scan_id)
         try:
-            await fail_scan_task(repo, scan_id, f"Unexpected error: {exc}")
+            await fail_scan_task(repo, scan_id, "INTERNAL_ERROR")
         except Exception:
             logger.exception("Failed to mark task %s as failed", scan_id)
-
-
-# ── 辅助 ─────────────────────────────────────────────
-
-
-def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
-    detail = ErrorDetail(code=code, message=message)
-    return JSONResponse(
-        status_code=status_code,
-        content={"detail": ErrorResponse(error=detail).model_dump()},
-    )
 
 
 # ── 路由 ─────────────────────────────────────────────
 
 
-@router.post("/v1/scans/mcp")
+@router.post("/v1/scans/mcp", dependencies=[Depends(require_api_key)])
 async def scan_mcp(request: Request):
     """POST /v1/scans/mcp — 异步 MCP Remote 扫描。
 
@@ -374,18 +362,17 @@ async def scan_mcp(request: Request):
     try:
         body = await request.json()
     except Exception:
-        return _error_response(400, "INVALID_REQUEST_BODY", "Request body must be valid JSON")
+        raise ApiError("INVALID_REQUEST_BODY", "Request body must be valid JSON")
 
     if not isinstance(body, dict):
-        return _error_response(400, "INVALID_REQUEST_BODY", "Request body must be a JSON object")
+        raise ApiError("INVALID_REQUEST_BODY", "Request body must be a JSON object")
 
     # ── target_mode 校验 ──
     target_mode = body.get("target_mode")
     if target_mode is None:
-        return _error_response(400, "MISSING_REQUIRED_FIELD", "Field 'target_mode' is required")
+        raise ApiError("MISSING_REQUIRED_FIELD", "Field 'target_mode' is required")
     if target_mode != "remote":
-        return _error_response(
-            400,
+        raise ApiError(
             "UNSUPPORTED_TARGET_MODE",
             f"Target mode '{target_mode}' is not supported. Only 'remote' is supported in v1.",
         )
@@ -393,41 +380,32 @@ async def scan_mcp(request: Request):
     # ── server_url 校验 ──
     server_url = body.get("server_url")
     if not server_url or not isinstance(server_url, str) or not server_url.strip():
-        return _error_response(
-            400,
-            "MISSING_REQUIRED_FIELD",
-            "Field 'server_url' is required for remote mode",
-        )
+        raise ApiError("MISSING_REQUIRED_FIELD", "Field 'server_url' is required for remote mode")
     server_url = server_url.strip()
 
     # ── async 校验（1.5 只支持异步） ──
     async_value = body.get("async")
     if async_value is not None:
-        # 支持布尔值和字符串
         if isinstance(async_value, bool):
             if not async_value:
-                return _error_response(
-                    400,
+                raise ApiError(
                     "INVALID_FIELD_VALUE",
                     "Synchronous mode is not supported for MCP scanning in v1; omit 'async' or set to true",
                 )
         elif isinstance(async_value, str):
             normalized = async_value.strip().lower()
             if normalized in ("false", "0", "no"):
-                return _error_response(
-                    400,
+                raise ApiError(
                     "INVALID_FIELD_VALUE",
                     "Synchronous mode is not supported for MCP scanning in v1; omit 'async' or set to true",
                 )
             elif normalized not in ("true", "1", "yes"):
-                return _error_response(
-                    400,
+                raise ApiError(
                     "INVALID_FIELD_VALUE",
                     f"Invalid value for 'async': {async_value!r}. Expected true or false.",
                 )
         else:
-            return _error_response(
-                400,
+            raise ApiError(
                 "INVALID_FIELD_VALUE",
                 f"Invalid value for 'async': {async_value!r}. Expected true or false.",
             )
@@ -437,18 +415,17 @@ async def scan_mcp(request: Request):
     requested_engines: list[EngineName] | None = None
     if raw_engines is not None:
         if not isinstance(raw_engines, list):
-            return _error_response(400, "INVALID_FIELD_VALUE", "Field 'engines' must be a list")
+            raise ApiError("INVALID_FIELD_VALUE", "Field 'engines' must be a list")
         requested_engines = []
         for name in raw_engines:
             if not isinstance(name, str):
-                return _error_response(400, "UNSUPPORTED_ENGINE", f"Unknown engine: {name!r}")
+                raise ApiError("UNSUPPORTED_ENGINE", f"Unknown engine: {name!r}")
             try:
                 eng = EngineName(name)
             except ValueError:
-                return _error_response(400, "UNSUPPORTED_ENGINE", f"Unknown engine: '{name}'")
+                raise ApiError("UNSUPPORTED_ENGINE", f"Unknown engine: '{name}'")
             if eng not in _MCP_ENGINES:
-                return _error_response(
-                    400,
+                raise ApiError(
                     "UNSUPPORTED_ENGINE",
                     f"Engine '{name}' is not supported for MCP scanning",
                 )
@@ -459,44 +436,29 @@ async def scan_mcp(request: Request):
     parsed_engine_options: dict[str, Any] | None = None
     if raw_engine_options is not None:
         if not isinstance(raw_engine_options, dict):
-            return _error_response(
-                400,
-                "INVALID_FIELD_VALUE",
-                "engine_options must be a valid JSON object",
-            )
+            raise ApiError("INVALID_FIELD_VALUE", "engine_options must be a valid JSON object")
         parsed_engine_options = raw_engine_options
 
     # ── include_raw_results 严格 bool 校验 ──
     raw_include = body.get("include_raw_results", False)
     if not isinstance(raw_include, bool):
-        return _error_response(
-            400,
-            "INVALID_FIELD_VALUE",
-            "Field 'include_raw_results' must be a boolean",
-        )
+        raise ApiError("INVALID_FIELD_VALUE", "Field 'include_raw_results' must be a boolean")
     include_raw_results: bool = raw_include
 
     # ── URL 安全检查 ──
     try:
         server_url = check_url(server_url)
     except URLSecurityError as exc:
-        _URL_HTTP_MAP = {
-            "INVALID_URL": 400,
-            "UNSUPPORTED_URL_SCHEME": 400,
-            "PRIVATE_NETWORK_BLOCKED": 403,
-            "SSRF_BLOCKED": 403,
-        }
-        http_status = _URL_HTTP_MAP.get(exc.error_code, 400)
-        return _error_response(http_status, exc.error_code, exc.message)
+        raise url_error_to_api_error(exc)
 
     # ── 引擎选择 ──
     executable, unavailable_results = _select_engines(requested_engines)
 
     if not executable and not unavailable_results:
-        return _error_response(503, "ENGINE_UNAVAILABLE", "No available engines for MCP scanning")
+        raise ApiError("ENGINE_UNAVAILABLE", "No available engines for MCP scanning")
 
     if not executable:
-        return _error_response(503, "ENGINE_UNAVAILABLE", "All requested engines are unavailable")
+        raise ApiError("ENGINE_UNAVAILABLE", "All requested engines are unavailable")
 
     timeout = float(_config.SCAN_TIMEOUT)
 

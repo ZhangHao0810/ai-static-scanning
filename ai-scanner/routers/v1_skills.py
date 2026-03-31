@@ -1,4 +1,4 @@
-"""v1 Skills 扫描路由 (Phase 1.4)。
+"""v1 Skills 扫描路由 (Phase 1.4 / 1.6)。
 
 POST /v1/scans/skills — 异步 Skills ZIP 扫描，接入 skill_scanner / nova。
 
@@ -16,16 +16,16 @@ import logging
 from typing import Annotated, Any, Optional
 
 import config as _config
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, UploadFile
 from fastapi.responses import JSONResponse
 
+from api_errors import ApiError, zip_error_to_api_error
+from auth import require_api_key
 from models import ScannerResult
 from models_v1 import (
     EngineName,
     EngineResult,
     EngineStatus,
-    ErrorDetail,
-    ErrorResponse,
     FindingEvidence,
     FindingLocation,
     ResultSemantics,
@@ -164,27 +164,29 @@ async def _execute_one_engine(
     call_kwargs: dict[str, Any],
     timeout: float,
 ) -> ScannerResult:
-    """单引擎超时包装：成功返回 ScannerResult，超时/异常也返回 ScannerResult(error=...)。"""
+    """单引擎超时包装：成功返回 ScannerResult，超时/异常也返回 ScannerResult(error=稳定错误码)。"""
     try:
         return await asyncio.wait_for(
             adapter.scan(**call_kwargs),
             timeout=timeout,
         )
     except asyncio.TimeoutError:
+        logger.warning("Engine %s timed out after %.1fs", engine_name, timeout)
         return ScannerResult(
             scanner_name=engine_name,
             is_safe=True,
             findings=[],
             duration_ms=timeout * 1000,
-            error="Engine timeout",
+            error="Engine execution timed out",
         )
-    except Exception as exc:
+    except Exception:
+        logger.exception("Engine %s raised an unexpected exception", engine_name)
         return ScannerResult(
             scanner_name=engine_name,
             is_safe=True,
             findings=[],
             duration_ms=0,
-            error=str(exc),
+            error="Engine execution failed",
         )
 
 
@@ -196,13 +198,10 @@ def _build_call_kwargs(
     """为各引擎构造调用参数。"""
     if engine == EngineName.SKILL_SCANNER:
         opts = (engine_options or {}).get("skill_scanner", {})
-        # use_llm 是 cisco_skill 适配器当前支持的参数；
-        # use_behavioral / enable_meta / policy / custom_rules 当前适配器暂不支持，静默忽略。
         use_llm = bool(opts.get("use_llm", False))
         return {"path": extract_dir, "use_llm": use_llm}
     elif engine == EngineName.NOVA:
         opts = (engine_options or {}).get("nova", {})
-        # recursive 透传给 nova 适配器；rule_file / evaluator 当前适配器暂不支持运行时透传，静默忽略。
         recursive = bool(opts.get("recursive", True))
         return {"scan_type": "skills", "path": extract_dir, "recursive": recursive}
     return {"path": extract_dir}
@@ -330,7 +329,8 @@ async def _background_scan(
         try:
             extract_result = validate_and_extract(zip_bytes)
         except ZipSecurityError as exc:
-            await fail_scan_task(repo, scan_id, f"{exc.error_code}: {exc}")
+            api_err = zip_error_to_api_error(exc)
+            await fail_scan_task(repo, scan_id, api_err.code)
             return
 
         result = await _run_scan(
@@ -348,10 +348,10 @@ async def _background_scan(
         else:
             await complete_scan_task(repo, scan_id, result, result.status)
 
-    except Exception as exc:
+    except Exception:
         logger.exception("Background skills scan %s failed unexpectedly", scan_id)
         try:
-            await fail_scan_task(repo, scan_id, f"Unexpected error: {exc}")
+            await fail_scan_task(repo, scan_id, "INTERNAL_ERROR")
         except Exception:
             logger.exception("Failed to mark task %s as failed", scan_id)
     finally:
@@ -359,21 +359,10 @@ async def _background_scan(
             cleanup(extract_result)
 
 
-# ── 辅助 ─────────────────────────────────────────────
-
-
-def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
-    detail = ErrorDetail(code=code, message=message)
-    return JSONResponse(
-        status_code=status_code,
-        content={"detail": ErrorResponse(error=detail).model_dump()},
-    )
-
-
 # ── 路由 ─────────────────────────────────────────────
 
 
-@router.post("/v1/scans/skills")
+@router.post("/v1/scans/skills", dependencies=[Depends(require_api_key)])
 async def scan_skills(
     file: UploadFile = File(..., description="Skills ZIP 压缩包"),
     async_mode: Annotated[Optional[str], Form(alias="async")] = None,
@@ -399,14 +388,12 @@ async def scan_skills(
     if async_mode is not None:
         normalized = async_mode.strip().lower()
         if normalized in _FALSE_VALUES:
-            return _error_response(
-                400,
+            raise ApiError(
                 "INVALID_FIELD_VALUE",
                 "Synchronous mode is not supported for skills scanning in v1; omit 'async' or set to 'true'",
             )
         elif normalized not in _TRUE_VALUES:
-            return _error_response(
-                400,
+            raise ApiError(
                 "INVALID_FIELD_VALUE",
                 f"Invalid value for 'async': {async_mode!r}. Expected 'true' or 'false'.",
             )
@@ -414,13 +401,12 @@ async def scan_skills(
     # ── 文件扩展名校验 ──
     filename = (file.filename or "").strip()
     if not filename.lower().endswith(".zip"):
-        return _error_response(400, "UNSUPPORTED_FILE_TYPE", "Only .zip files are supported")
+        raise ApiError("UNSUPPORTED_FILE_TYPE", "Only .zip files are supported")
 
     # ── 读取文件并检查上传大小 ──
     file_bytes = await file.read()
     if len(file_bytes) > _config.MAX_UPLOAD_SIZE:
-        return _error_response(
-            413,
+        raise ApiError(
             "UPLOAD_TOO_LARGE",
             f"File size exceeds maximum of {_config.MAX_UPLOAD_SIZE} bytes",
         )
@@ -429,14 +415,7 @@ async def scan_skills(
     try:
         check_zip(file_bytes)
     except ZipSecurityError as exc:
-        _HTTP_CODE_MAP = {
-            "INVALID_ARCHIVE": 400,
-            "ZIP_PATH_TRAVERSAL_BLOCKED": 400,
-            "ZIP_ENTRY_LIMIT_EXCEEDED": 400,
-            "ZIP_UNCOMPRESSED_SIZE_EXCEEDED": 400,
-        }
-        http_status = _HTTP_CODE_MAP.get(exc.error_code, 400)
-        return _error_response(http_status, exc.error_code, str(exc))
+        raise zip_error_to_api_error(exc)
 
     # ── 引擎解析与合法性校验 ──
     requested_engines: list[EngineName] | None = None
@@ -447,10 +426,9 @@ async def scan_skills(
             try:
                 eng = EngineName(name)
             except ValueError:
-                return _error_response(400, "UNSUPPORTED_ENGINE", f"Unknown engine: '{name}'")
+                raise ApiError("UNSUPPORTED_ENGINE", f"Unknown engine: '{name}'")
             if eng not in _SKILLS_ENGINES:
-                return _error_response(
-                    400,
+                raise ApiError(
                     "UNSUPPORTED_ENGINE",
                     f"Engine '{name}' is not supported for skills scanning",
                 )
@@ -460,10 +438,10 @@ async def scan_skills(
     executable, unavailable_results = _select_engines(requested_engines)
 
     if not executable and not unavailable_results:
-        return _error_response(503, "ENGINE_UNAVAILABLE", "No available engines for skills scanning")
+        raise ApiError("ENGINE_UNAVAILABLE", "No available engines for skills scanning")
 
     if not executable:
-        return _error_response(503, "ENGINE_UNAVAILABLE", "All requested engines are unavailable")
+        raise ApiError("ENGINE_UNAVAILABLE", "All requested engines are unavailable")
 
     # ── engine_options 解析 ──
     parsed_engine_options: dict[str, Any] | None = None
@@ -471,9 +449,9 @@ async def scan_skills(
         try:
             parsed = json.loads(engine_options)
         except Exception:
-            return _error_response(400, "INVALID_FIELD_VALUE", "engine_options must be a valid JSON object")
+            raise ApiError("INVALID_FIELD_VALUE", "engine_options must be a valid JSON object")
         if not isinstance(parsed, dict):
-            return _error_response(400, "INVALID_FIELD_VALUE", "engine_options must be a valid JSON object")
+            raise ApiError("INVALID_FIELD_VALUE", "engine_options must be a valid JSON object")
         parsed_engine_options = parsed
 
     timeout = float(_config.SCAN_TIMEOUT)

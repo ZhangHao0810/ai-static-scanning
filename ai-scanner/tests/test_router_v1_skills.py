@@ -18,6 +18,7 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
+from api_errors import register_exception_handlers
 from models import ScannerResult, SeverityLevel as LegacySeverityLevel, UnifiedFinding as LegacyFinding
 from models_v1 import (
     EngineName,
@@ -133,6 +134,7 @@ def app_and_repo(tmp_db):
         repo = SQLiteScanTaskRepository(tmp_db)
         await repo.initialize()
         app = FastAPI()
+        register_exception_handlers(app)
         # 注入 v1_skills 路由
         set_repository(repo)
         set_get_adapter(get_adapter)
@@ -223,8 +225,8 @@ class TestRequestValidation:
                     "/v1/scans/skills",
                     files={"file": ("skill.tar.gz", b"fake content", "application/gzip")},
                 )
-            assert resp.status_code == 400
-            assert resp.json()["detail"]["error"]["code"] == "UNSUPPORTED_FILE_TYPE"
+            assert resp.status_code == 415
+            assert resp.json()["error"]["code"] == "UNSUPPORTED_FILE_TYPE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -238,8 +240,8 @@ class TestRequestValidation:
                     files={"file": ("skills.zip", _valid_zip_file(), "application/zip")},
                     data={"async": "false"},
                 )
-            assert resp.status_code == 400
-            assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+            assert resp.status_code == 422
+            assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -253,8 +255,8 @@ class TestRequestValidation:
                     files={"file": ("skills.zip", _valid_zip_file(), "application/zip")},
                     data={"async": "0"},
                 )
-            assert resp.status_code == 400
-            assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+            assert resp.status_code == 422
+            assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -285,8 +287,8 @@ class TestRequestValidation:
                     files={"file": ("skills.zip", _valid_zip_file(), "application/zip")},
                     data={"async": "abc"},
                 )
-            assert resp.status_code == 400
-            assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+            assert resp.status_code == 422
+            assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -301,7 +303,7 @@ class TestRequestValidation:
                     data={"engines": "llm_guard"},
                 )
             assert resp.status_code == 400
-            assert resp.json()["detail"]["error"]["code"] == "UNSUPPORTED_ENGINE"
+            assert resp.json()["error"]["code"] == "UNSUPPORTED_ENGINE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -316,7 +318,7 @@ class TestRequestValidation:
                     data={"engines": "totally_unknown_engine"},
                 )
             assert resp.status_code == 400
-            assert resp.json()["detail"]["error"]["code"] == "UNSUPPORTED_ENGINE"
+            assert resp.json()["error"]["code"] == "UNSUPPORTED_ENGINE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -396,8 +398,8 @@ class TestEngineOptionsValidation:
                     files={"file": ("skills.zip", _valid_zip_file(), "application/zip")},
                     data={"engines": "skill_scanner", "engine_options": "[]"},
                 )
-            assert resp.status_code == 400
-            assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+            assert resp.status_code == 422
+            assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -412,8 +414,8 @@ class TestEngineOptionsValidation:
                     files={"file": ("skills.zip", _valid_zip_file(), "application/zip")},
                     data={"engines": "skill_scanner", "engine_options": "[1]"},
                 )
-            assert resp.status_code == 400
-            assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+            assert resp.status_code == 422
+            assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -428,8 +430,8 @@ class TestEngineOptionsValidation:
                     files={"file": ("skills.zip", _valid_zip_file(), "application/zip")},
                     data={"engines": "skill_scanner", "engine_options": '"abc"'},
                 )
-            assert resp.status_code == 400
-            assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+            assert resp.status_code == 422
+            assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -444,8 +446,8 @@ class TestEngineOptionsValidation:
                     files={"file": ("skills.zip", _valid_zip_file(), "application/zip")},
                     data={"engines": "skill_scanner", "engine_options": "not-json"},
                 )
-            assert resp.status_code == 400
-            assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+            assert resp.status_code == 422
+            assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -530,7 +532,7 @@ class TestZipSecurityRoute:
                     files={"file": ("skills.zip", b"not a zip", "application/zip")},
                 )
             assert resp.status_code == 400
-            assert resp.json()["detail"]["error"]["code"] == "INVALID_ARCHIVE"
+            assert resp.json()["error"]["code"] == "INVALID_ARCHIVE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -545,7 +547,7 @@ class TestZipSecurityRoute:
                     files={"file": ("skills.zip", _make_traversal_zip(), "application/zip")},
                 )
             assert resp.status_code == 400
-            assert resp.json()["detail"]["error"]["code"] == "ZIP_PATH_TRAVERSAL_BLOCKED"
+            assert resp.json()["error"]["code"] == "ZIP_PATH_TRAVERSAL_BLOCKED"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -565,7 +567,7 @@ class TestZipSecurityRoute:
                         files={"file": ("skills.zip", _valid_zip_file(), "application/zip")},
                     )
             assert resp.status_code == 400
-            assert resp.json()["detail"]["error"]["code"] == "ZIP_ENTRY_LIMIT_EXCEEDED"
+            assert resp.json()["error"]["code"] == "ZIP_ENTRY_LIMIT_EXCEEDED"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -584,7 +586,7 @@ class TestZipSecurityRoute:
                         files={"file": ("skills.zip", _valid_zip_file(), "application/zip")},
                     )
             assert resp.status_code == 400
-            assert resp.json()["detail"]["error"]["code"] == "ZIP_UNCOMPRESSED_SIZE_EXCEEDED"
+            assert resp.json()["error"]["code"] == "ZIP_UNCOMPRESSED_SIZE_EXCEEDED"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -773,7 +775,7 @@ class TestEngineSelection:
                     data={"engines": "skill_scanner"},
                 )
             assert resp.status_code == 503
-            assert resp.json()["detail"]["error"]["code"] == "ENGINE_UNAVAILABLE"
+            assert resp.json()["error"]["code"] == "ENGINE_UNAVAILABLE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -789,7 +791,7 @@ class TestEngineSelection:
                     files={"file": ("skills.zip", _valid_zip_file(), "application/zip")},
                 )
             assert resp.status_code == 503
-            assert resp.json()["detail"]["error"]["code"] == "ENGINE_UNAVAILABLE"
+            assert resp.json()["error"]["code"] == "ENGINE_UNAVAILABLE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 

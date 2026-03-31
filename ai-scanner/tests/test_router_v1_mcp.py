@@ -115,6 +115,7 @@ async def _setup_app(adapters: dict[str, Any] | None = None):
     """创建测试用 FastAPI app，直接注入仓储和 mock 适配器（不依赖 startup 事件）。"""
     import tempfile
     from fastapi import FastAPI
+    from api_errors import register_exception_handlers
     from repositories.sqlite import SQLiteScanTaskRepository
     from routers.v1_mcp import router as mcp_router, set_repository, set_get_adapter
     from routers.v1_scans import router as scans_router, set_repository as set_scans_repo
@@ -136,6 +137,7 @@ async def _setup_app(adapters: dict[str, Any] | None = None):
     set_scans_repo(repo)
 
     app = FastAPI()
+    register_exception_handlers(app)
     app.include_router(mcp_router)
     app.include_router(scans_router)
 
@@ -182,8 +184,7 @@ class TestRequestValidation:
                     json={"target_mode": "stdio", "server_url": _PUBLIC_URL},
                 )
                 assert resp.status_code == 400
-                err = resp.json()["detail"]["error"]
-                assert err["code"] == "UNSUPPORTED_TARGET_MODE"
+                assert resp.json()["error"]["code"] == "UNSUPPORTED_TARGET_MODE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -197,7 +198,7 @@ class TestRequestValidation:
                     json={"target_mode": "static", "server_url": _PUBLIC_URL},
                 )
                 assert resp.status_code == 400
-                assert resp.json()["detail"]["error"]["code"] == "UNSUPPORTED_TARGET_MODE"
+                assert resp.json()["error"]["code"] == "UNSUPPORTED_TARGET_MODE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -210,8 +211,8 @@ class TestRequestValidation:
                     "/v1/scans/mcp",
                     json={"server_url": _PUBLIC_URL},
                 )
-                assert resp.status_code == 400
-                assert resp.json()["detail"]["error"]["code"] == "MISSING_REQUIRED_FIELD"
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "MISSING_REQUIRED_FIELD"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -225,8 +226,8 @@ class TestRequestValidation:
                     "/v1/scans/mcp",
                     json={"target_mode": "remote"},
                 )
-                assert resp.status_code == 400
-                assert resp.json()["detail"]["error"]["code"] == "MISSING_REQUIRED_FIELD"
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "MISSING_REQUIRED_FIELD"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -239,8 +240,8 @@ class TestRequestValidation:
                     "/v1/scans/mcp",
                     json={"target_mode": "remote", "server_url": "  "},
                 )
-                assert resp.status_code == 400
-                assert resp.json()["detail"]["error"]["code"] == "MISSING_REQUIRED_FIELD"
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "MISSING_REQUIRED_FIELD"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -254,8 +255,8 @@ class TestRequestValidation:
                     "/v1/scans/mcp",
                     json={"target_mode": "remote", "server_url": _PUBLIC_URL, "async": False},
                 )
-                assert resp.status_code == 400
-                assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -269,8 +270,8 @@ class TestRequestValidation:
                     "/v1/scans/mcp",
                     json={"target_mode": "remote", "server_url": _PUBLIC_URL, "async": "false"},
                 )
-                assert resp.status_code == 400
-                assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -284,8 +285,8 @@ class TestRequestValidation:
                     "/v1/scans/mcp",
                     json={"target_mode": "remote", "server_url": _PUBLIC_URL, "async": "0"},
                 )
-                assert resp.status_code == 400
-                assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -299,8 +300,8 @@ class TestRequestValidation:
                     "/v1/scans/mcp",
                     json={"target_mode": "remote", "server_url": _PUBLIC_URL, "async": "abc"},
                 )
-                assert resp.status_code == 400
-                assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -335,7 +336,7 @@ class TestRequestValidation:
                     },
                 )
                 assert resp.status_code == 400
-                assert resp.json()["detail"]["error"]["code"] == "UNSUPPORTED_ENGINE"
+                assert resp.json()["error"]["code"] == "UNSUPPORTED_ENGINE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -354,7 +355,7 @@ class TestRequestValidation:
                     },
                 )
                 assert resp.status_code == 400
-                assert resp.json()["detail"]["error"]["code"] == "UNSUPPORTED_ENGINE"
+                assert resp.json()["error"]["code"] == "UNSUPPORTED_ENGINE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -392,8 +393,8 @@ class TestRequestValidation:
                         "engine_options": [],
                     },
                 )
-                assert resp.status_code == 400
-                assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -411,8 +412,8 @@ class TestRequestValidation:
                         "engine_options": "abc",
                     },
                 )
-                assert resp.status_code == 400
-                assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -467,7 +468,7 @@ class TestRequestValidation:
                     },
                 )
                 assert resp.status_code == 503
-                assert resp.json()["detail"]["error"]["code"] == "ENGINE_UNAVAILABLE"
+                assert resp.json()["error"]["code"] == "ENGINE_UNAVAILABLE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -482,7 +483,7 @@ class TestRequestValidation:
                     json={"target_mode": "remote", "server_url": _PUBLIC_URL},
                 )
                 assert resp.status_code == 503
-                assert resp.json()["detail"]["error"]["code"] == "ENGINE_UNAVAILABLE"
+                assert resp.json()["error"]["code"] == "ENGINE_UNAVAILABLE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -506,7 +507,7 @@ class TestURLSecurity:
                     json={"target_mode": "remote", "server_url": "not-a-url"},
                 )
                 assert resp.status_code == 400
-                assert resp.json()["detail"]["error"]["code"] == "INVALID_URL"
+                assert resp.json()["error"]["code"] == "INVALID_URL"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -521,7 +522,7 @@ class TestURLSecurity:
                     json={"target_mode": "remote", "server_url": "http://"},
                 )
                 assert resp.status_code == 400
-                assert resp.json()["detail"]["error"]["code"] == "INVALID_URL"
+                assert resp.json()["error"]["code"] == "INVALID_URL"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -536,7 +537,7 @@ class TestURLSecurity:
                     json={"target_mode": "remote", "server_url": "ftp://example.com/mcp"},
                 )
                 assert resp.status_code == 400
-                assert resp.json()["detail"]["error"]["code"] == "UNSUPPORTED_URL_SCHEME"
+                assert resp.json()["error"]["code"] == "UNSUPPORTED_URL_SCHEME"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -551,7 +552,7 @@ class TestURLSecurity:
                     json={"target_mode": "remote", "server_url": "file:///etc/passwd"},
                 )
                 assert resp.status_code == 400
-                assert resp.json()["detail"]["error"]["code"] == "UNSUPPORTED_URL_SCHEME"
+                assert resp.json()["error"]["code"] == "UNSUPPORTED_URL_SCHEME"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -566,7 +567,7 @@ class TestURLSecurity:
                     json={"target_mode": "remote", "server_url": "http://localhost:8080/mcp"},
                 )
                 assert resp.status_code == 403
-                assert resp.json()["detail"]["error"]["code"] == "PRIVATE_NETWORK_BLOCKED"
+                assert resp.json()["error"]["code"] == "PRIVATE_NETWORK_BLOCKED"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -581,7 +582,7 @@ class TestURLSecurity:
                     json={"target_mode": "remote", "server_url": "http://127.0.0.1:8080/mcp"},
                 )
                 assert resp.status_code == 403
-                assert resp.json()["detail"]["error"]["code"] == "PRIVATE_NETWORK_BLOCKED"
+                assert resp.json()["error"]["code"] == "PRIVATE_NETWORK_BLOCKED"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -596,7 +597,7 @@ class TestURLSecurity:
                     json={"target_mode": "remote", "server_url": "http://[::1]:8080/mcp"},
                 )
                 assert resp.status_code == 403
-                assert resp.json()["detail"]["error"]["code"] == "PRIVATE_NETWORK_BLOCKED"
+                assert resp.json()["error"]["code"] == "PRIVATE_NETWORK_BLOCKED"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -611,7 +612,7 @@ class TestURLSecurity:
                     json={"target_mode": "remote", "server_url": "http://192.168.1.1:8080/mcp"},
                 )
                 assert resp.status_code == 403
-                assert resp.json()["detail"]["error"]["code"] == "PRIVATE_NETWORK_BLOCKED"
+                assert resp.json()["error"]["code"] == "PRIVATE_NETWORK_BLOCKED"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -626,7 +627,7 @@ class TestURLSecurity:
                     json={"target_mode": "remote", "server_url": "http://10.0.0.1/mcp"},
                 )
                 assert resp.status_code == 403
-                assert resp.json()["detail"]["error"]["code"] == "PRIVATE_NETWORK_BLOCKED"
+                assert resp.json()["error"]["code"] == "PRIVATE_NETWORK_BLOCKED"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -641,7 +642,7 @@ class TestURLSecurity:
                     json={"target_mode": "remote", "server_url": "http://172.16.0.1/mcp"},
                 )
                 assert resp.status_code == 403
-                assert resp.json()["detail"]["error"]["code"] == "PRIVATE_NETWORK_BLOCKED"
+                assert resp.json()["error"]["code"] == "PRIVATE_NETWORK_BLOCKED"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -659,7 +660,7 @@ class TestURLSecurity:
                         json={"target_mode": "remote", "server_url": "http://internal.corp.com/mcp"},
                     )
                     assert resp.status_code == 403
-                    assert resp.json()["detail"]["error"]["code"] == "SSRF_BLOCKED"
+                    assert resp.json()["error"]["code"] == "SSRF_BLOCKED"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -676,7 +677,7 @@ class TestURLSecurity:
                         json={"target_mode": "remote", "server_url": "http://evil.com/mcp"},
                     )
                     assert resp.status_code == 403
-                    assert resp.json()["detail"]["error"]["code"] == "SSRF_BLOCKED"
+                    assert resp.json()["error"]["code"] == "SSRF_BLOCKED"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -726,7 +727,7 @@ class TestURLSecurity:
                         json={"target_mode": "remote", "server_url": "http://unresolvable-host.example.invalid/mcp"},
                     )
                     assert resp.status_code == 400
-                    assert resp.json()["detail"]["error"]["code"] == "INVALID_URL"
+                    assert resp.json()["error"]["code"] == "INVALID_URL"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -1175,13 +1176,13 @@ class TestEngineOptions:
                         "include_raw_results": "false",
                     },
                 )
-                assert resp.status_code == 400
-                assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
     def test_include_raw_results_string_true_returns_invalid(self):
-        """include_raw_results="true" -> 400 INVALID_FIELD_VALUE"""
+        """include_raw_results="true" -> 422 INVALID_FIELD_VALUE"""
         app, _ = _make_app()
 
         async def _run():
@@ -1194,13 +1195,13 @@ class TestEngineOptions:
                         "include_raw_results": "true",
                     },
                 )
-                assert resp.status_code == 400
-                assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
     def test_include_raw_results_int_1_returns_invalid(self):
-        """include_raw_results=1 (int) -> 400 INVALID_FIELD_VALUE"""
+        """include_raw_results=1 (int) -> 422 INVALID_FIELD_VALUE"""
         app, _ = _make_app()
 
         async def _run():
@@ -1213,13 +1214,13 @@ class TestEngineOptions:
                         "include_raw_results": 1,
                     },
                 )
-                assert resp.status_code == 400
-                assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
     def test_include_raw_results_int_0_returns_invalid(self):
-        """include_raw_results=0 (int) -> 400 INVALID_FIELD_VALUE"""
+        """include_raw_results=0 (int) -> 422 INVALID_FIELD_VALUE"""
         app, _ = _make_app()
 
         async def _run():
@@ -1232,7 +1233,7 @@ class TestEngineOptions:
                         "include_raw_results": 0,
                     },
                 )
-                assert resp.status_code == 400
-                assert resp.json()["detail"]["error"]["code"] == "INVALID_FIELD_VALUE"
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
 
         asyncio.get_event_loop().run_until_complete(_run())

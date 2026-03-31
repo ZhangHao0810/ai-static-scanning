@@ -51,3 +51,9 @@ HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", "8080"))
 MAX_UPLOAD_SIZE = int(os.getenv("MAX_UPLOAD_SIZE", str(50 * 1024 * 1024)))
 SCAN_TIMEOUT = int(os.getenv("SCAN_TIMEOUT", "300"))
+
+# --- API 鉴权配置 ---
+API_AUTH_ENABLED: bool = os.getenv("API_AUTH_ENABLED", "false").lower() in ("true", "1", "yes")
+API_KEYS: set[str] = {
+    k.strip() for k in os.getenv("API_KEYS", "").split(",") if k.strip()
+}

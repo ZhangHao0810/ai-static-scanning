@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
+from api_errors import register_exception_handlers
 from models import ScannerResult, SeverityLevel as LegacySeverityLevel, UnifiedFinding as LegacyFinding
 from models_v1 import (
     EngineName,
@@ -101,6 +102,7 @@ def app_and_repo(tmp_db):
         repo = SQLiteScanTaskRepository(tmp_db)
         await repo.initialize()
         app = FastAPI()
+        register_exception_handlers(app)
         set_repository(repo)
         set_get_adapter(get_adapter)
         app.include_router(router)
@@ -173,7 +175,7 @@ class TestRequestValidation:
                 resp = await client.post("/v1/scans/prompt", json={"text": "   "})
             assert resp.status_code == 400
             data = resp.json()
-            assert data["detail"]["error"]["code"] == "EMPTY_INPUT"
+            assert data["error"]["code"] == "EMPTY_INPUT"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -187,7 +189,7 @@ class TestRequestValidation:
                 resp = await client.post("/v1/scans/prompt", json={"text": long_text})
             assert resp.status_code == 413
             data = resp.json()
-            assert data["detail"]["error"]["code"] == "TEXT_TOO_LONG"
+            assert data["error"]["code"] == "TEXT_TOO_LONG"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -430,7 +432,7 @@ class TestEngineSelection:
                 })
             assert resp.status_code == 400
             data = resp.json()
-            assert data["detail"]["error"]["code"] == "UNSUPPORTED_ENGINE"
+            assert data["error"]["code"] == "UNSUPPORTED_ENGINE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -446,7 +448,7 @@ class TestEngineSelection:
                 })
             assert resp.status_code == 503
             data = resp.json()
-            assert data["detail"]["error"]["code"] == "ENGINE_UNAVAILABLE"
+            assert data["error"]["code"] == "ENGINE_UNAVAILABLE"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -608,7 +610,7 @@ class TestTimeoutAndIsolation:
             engines = {er["engine"]: er for er in data["engine_results"]}
             assert engines["llm_guard"]["status"] == "completed"
             assert engines["nova"]["status"] == "failed"
-            assert "timeout" in engines["nova"]["error"].lower()
+            assert "timed out" in engines["nova"]["error"].lower()
             assert data["status"] == "partial_success"
 
         asyncio.get_event_loop().run_until_complete(_run())
@@ -631,7 +633,7 @@ class TestTimeoutAndIsolation:
             engines = {er["engine"]: er for er in data["engine_results"]}
             assert engines["llm_guard"]["status"] == "completed"
             assert engines["nova"]["status"] == "failed"
-            assert "Engine crashed" in engines["nova"]["error"]
+            assert "Engine execution failed" in engines["nova"]["error"]
             assert data["status"] == "partial_success"
 
         asyncio.get_event_loop().run_until_complete(_run())
@@ -778,6 +780,6 @@ class TestRawResultsAndOptions:
             data2 = resp2.json()
             engines2 = {er["engine"]: er for er in data2["engine_results"]}
             assert engines2["llm_guard"]["status"] == "failed"
-            assert "timeout" in engines2["llm_guard"]["error"].lower()
+            assert "timed out" in engines2["llm_guard"]["error"].lower()
 
         asyncio.get_event_loop().run_until_complete(_run())
