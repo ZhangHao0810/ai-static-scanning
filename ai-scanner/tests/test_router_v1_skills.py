@@ -1095,6 +1095,8 @@ class TestTestdataSamples:
         zip_bytes = self._load_zip("vuln-privilege-escalation.zip")
         check_zip(zip_bytes)
 
+    @pytest.mark.fast_regression
+    @pytest.mark.full_regression
     def test_testdata_zip_accepted_by_route(self, app_and_repo):
         """testdata ZIP 可被路由接受并创建任务。"""
         zip_bytes = self._load_zip("vuln-prompt-injection.zip")
@@ -1113,6 +1115,7 @@ class TestTestdataSamples:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_testdata_vuln_data_exfil_route_accepted(self, app_and_repo):
         zip_bytes = self._load_zip("vuln-data-exfil.zip")
         app, repo, adapters = app_and_repo
@@ -1129,6 +1132,7 @@ class TestTestdataSamples:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_testdata_privilege_escalation_route_accepted(self, app_and_repo):
         zip_bytes = self._load_zip("vuln-privilege-escalation.zip")
         app, repo, adapters = app_and_repo

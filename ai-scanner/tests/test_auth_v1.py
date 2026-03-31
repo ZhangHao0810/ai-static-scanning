@@ -143,6 +143,8 @@ def auth_disabled_app(tmp_db, monkeypatch):
 class TestAuthEnabledRejectsNoKey:
     """API_AUTH_ENABLED=true 时，所有 /v1/* 端点不带 key 应返回 401 UNAUTHORIZED。"""
 
+    @pytest.mark.fast_regression
+    @pytest.mark.full_regression
     def test_prompt_no_key_returns_401(self, auth_enabled_app):
         app, repo = auth_enabled_app
 
@@ -320,6 +322,8 @@ class TestAuthDisabledAllowsNoKey:
 class TestErrorStructureAndRequestID:
     """所有 /v1/* 错误响应必须满足顶层 error 结构，且含 request_id。"""
 
+    @pytest.mark.fast_regression
+    @pytest.mark.full_regression
     def test_error_response_has_top_level_error_key(self, auth_disabled_app):
         app, repo = auth_disabled_app
 
@@ -408,6 +412,8 @@ class TestLegacyRoutesUnaffected:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.fast_regression
+    @pytest.mark.full_regression
     def test_legacy_http_exception_preserves_detail_format(self):
         """legacy HTTPException 应保持 Starlette 默认结构 {"detail": ...}，不应被包装成顶层 error。"""
         from fastapi import FastAPI, HTTPException
@@ -430,6 +436,7 @@ class TestLegacyRoutesUnaffected:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_legacy_validation_error_preserves_detail_format(self):
         """legacy 请求校验错误应保持 FastAPI 默认结构 {"detail": [...]},不应被包装成顶层 error。"""
         from fastapi import FastAPI
