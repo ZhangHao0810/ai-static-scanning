@@ -1274,7 +1274,7 @@ class TestSkillRootResolution:
         asyncio.get_event_loop().run_until_complete(_run())
 
     def test_route_fails_when_no_skill_md_in_zip(self, app_and_repo):
-        """上传不含 SKILL.md 的 ZIP -> 任务应失败，状态 failed。"""
+        """上传不含 SKILL.md 的 ZIP -> 任务失败，result.warnings 含可读原因（提及 SKILL.md）。"""
         app, repo, adapters = app_and_repo
         _with_adapters(adapters, {"cisco_skill": MockAdapter("cisco_skill")})
         no_skill_zip = _make_zip({"code.py": "pass", "manifest.json": "{}"})
@@ -1289,12 +1289,18 @@ class TestSkillRootResolution:
                 assert resp.status_code == 202
                 scan_id = resp.json()["scan_id"]
                 task_data = await _poll_until_done(client, scan_id)
-            assert task_data["status"] == "failed"
+                assert task_data["status"] == "failed"
+
+                result_resp = await client.get(f"/v1/scans/{scan_id}/result")
+                result = result_resp.json()
+            assert result["status"] == "failed"
+            warnings_text = " ".join(result.get("warnings", []))
+            assert "SKILL.md" in warnings_text, f"Expected 'SKILL.md' in warnings, got: {warnings_text}"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
     def test_route_fails_when_multiple_skill_md_in_zip(self, app_and_repo):
-        """上传含多个 SKILL.md 的 ZIP -> 任务应失败，状态 failed。"""
+        """上传含多个 SKILL.md 的 ZIP -> 任务失败，result.warnings 含歧义提示（含 'ambiguous'）。"""
         app, repo, adapters = app_and_repo
         _with_adapters(adapters, {"cisco_skill": MockAdapter("cisco_skill")})
         multi_zip = _make_zip({
@@ -1314,6 +1320,14 @@ class TestSkillRootResolution:
                 assert resp.status_code == 202
                 scan_id = resp.json()["scan_id"]
                 task_data = await _poll_until_done(client, scan_id)
-            assert task_data["status"] == "failed"
+                assert task_data["status"] == "failed"
+
+                result_resp = await client.get(f"/v1/scans/{scan_id}/result")
+                result = result_resp.json()
+            assert result["status"] == "failed"
+            warnings_text = " ".join(result.get("warnings", []))
+            assert "ambiguous" in warnings_text.lower(), (
+                f"Expected 'ambiguous' in warnings, got: {warnings_text}"
+            )
 
         asyncio.get_event_loop().run_until_complete(_run())

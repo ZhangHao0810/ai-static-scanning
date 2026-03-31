@@ -380,7 +380,7 @@ async def _background_scan(
             skill_root = _resolve_skill_root(extract_result.extract_dir)
         except ApiError as exc:
             logger.warning("Skills scan %s: skill root resolution failed: %s", scan_id, exc.message)
-            await fail_scan_task(repo, scan_id, exc.code)
+            await fail_scan_task(repo, scan_id, exc.message)
             return
         if skill_root != extract_result.extract_dir:
             logger.info(
