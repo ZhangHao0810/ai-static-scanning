@@ -11,10 +11,10 @@
 - 可计划、可回收的 legacy `/api/*` 退场路径
 
 ## 2. 当前状态
-当前状态：`in_progress`
+当前状态：`done`
 
 当前流程状态：
-`implementation`
+`reviewed`
 
 ## 3. 子阶段列表
 | 子阶段 | 名称 | 目标 | 状态 |
@@ -26,7 +26,7 @@
 | `1.5` | MCP API Remote v1 | 建立 MCP remote 主路径 | `done` |
 | `1.6` | 鉴权、错误码与安全治理 | 补齐 API Key、错误码、ZIP/URL 安全 | `done` |
 | `1.7` | 测试与回归基线 | 建立契约测试、样本回归和验收基线 | `done` |
-| `1.8` | legacy 接口下线与移除 | 在 `/v1/*` 稳定后，退役并删除旧 `/api/*` 路径 | `in_progress` |
+| `1.8` | legacy 接口下线与移除 | 在 `/v1/*` 稳定后，退役并删除旧 `/api/*` 路径 | `done` |
 
 ## 4. 输入文档
 建议先阅读：
@@ -40,9 +40,8 @@
 7. `docs/spec/统一API-数据模型说明.md`
 8. `docs/spec/统一API-错误码规范.md`
 9. `docs/phases/phase-01-统一API基础能力/1.8-legacy-接口下线与移除.md`
-10. `docs/plan/phase-01-1.8-Codex-实施计划.md`
-11. `docs/plan/phase-01-1.8-Codex-开工说明与审查要求.md`
-12. `docs/review/phase-01-1.7-Codex-复审意见.md`
+10. `docs/review/phase-01-1.8-Codex-复审意见.md`
+11. `docs/handoff/Codex-Claude-协作规约.md`
 
 ## 5. 推荐推进顺序
 建议顺序：
@@ -62,16 +61,16 @@
 - 再收口服务治理和测试基线
 - 最后在新接口稳定、回归基线已具备后，单独推进 legacy `/api/*` 下线与删除
 
-当前推荐立即推进的子阶段：`1.8 - legacy 接口下线与移除`
+当前推荐立即推进的子阶段：`无（Phase 1 已完成）`
 
 推荐原因：
-- `1.7` 已完成并通过 Codex 复审
-- 当前 `/v1/*` 主路径已具备可交付的回归基线
-- 当前代码中仍有真实注册的 legacy `/api/*` 入口，需要尽快清理
+- `1.1-1.8` 已全部完成
+- `1.8` 已通过 Codex 复审
+- `Phase 1` 的完成判断条件已全部满足
 
 当前推荐流程：
-- Codex：已输出 `1.8` 正式实施计划、开工说明与清理边界
-- Claude：仅按 `1.8` 正式计划实施 legacy 清理，不自行扩张到 Phase 2 / 3
+- Codex：关闭 `Phase 1` 文档状态，并启动 `Phase 2` 规划
+- Claude：在 `Phase 2` 正式实施计划输出前，不进入新一轮编码
 
 测试与回归基线说明：
 - 根目录 `testdata/prompts/*`、`testdata/skills/*`、`testdata/mcp/*` 已作为统一回归样本资产沉淀
@@ -87,6 +86,8 @@
 - 基础安全治理已落地
 - 自动化测试和回归样本基线已建立
 - legacy `/api/*` 已完成下线决策、迁移确认与代码移除
+
+当前判定：以上条件均已满足，`Phase 1` 已完成。
 
 ## 7. 完成后下一步
 本阶段完成后，进入：
