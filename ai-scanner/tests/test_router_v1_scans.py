@@ -105,6 +105,7 @@ def _make_result(scan_id: str, has_findings: bool = True) -> ScanResult:
 
 
 class TestGetTask:
+    @pytest.mark.full_regression
     def test_get_task_success(self, app_and_repo):
         app, repo = app_and_repo
 
@@ -120,6 +121,7 @@ class TestGetTask:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_get_task_not_found(self, app_and_repo):
         app, repo = app_and_repo
 
@@ -137,6 +139,7 @@ class TestGetTask:
 
 
 class TestGetResult:
+    @pytest.mark.full_regression
     def test_get_result_completed(self, app_and_repo):
         app, repo = app_and_repo
 
@@ -156,6 +159,7 @@ class TestGetResult:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_get_result_not_ready_running(self, app_and_repo):
         app, repo = app_and_repo
 
@@ -171,6 +175,7 @@ class TestGetResult:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_get_result_not_ready_queued(self, app_and_repo):
         app, repo = app_and_repo
 
@@ -185,6 +190,7 @@ class TestGetResult:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_get_result_failed_no_result(self, app_and_repo):
         """failed 但无结果记录 → 200 + 最小 failed ScanResult。"""
         app, repo = app_and_repo
@@ -206,6 +212,7 @@ class TestGetResult:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_get_result_not_found(self, app_and_repo):
         app, repo = app_and_repo
 
@@ -218,6 +225,7 @@ class TestGetResult:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_get_result_completed_but_missing_returns_500(self, app_and_repo):
         """completed 但结果缺失 → 500 RESULT_DATA_MISSING，不伪造 scan_failed。"""
         app, repo = app_and_repo
@@ -240,6 +248,7 @@ class TestGetResult:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_get_result_partial_success_but_missing_returns_500(self, app_and_repo):
         """partial_success 但结果缺失 → 500 RESULT_DATA_MISSING。"""
         app, repo = app_and_repo

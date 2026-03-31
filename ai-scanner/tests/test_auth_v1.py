@@ -159,6 +159,7 @@ class TestAuthEnabledRejectsNoKey:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_skills_no_key_returns_401(self, auth_enabled_app):
         app, repo = auth_enabled_app
 
@@ -174,6 +175,7 @@ class TestAuthEnabledRejectsNoKey:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_mcp_no_key_returns_401(self, auth_enabled_app):
         app, repo = auth_enabled_app
 
@@ -188,6 +190,7 @@ class TestAuthEnabledRejectsNoKey:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_get_scan_no_key_returns_401(self, auth_enabled_app):
         app, repo = auth_enabled_app
 
@@ -199,6 +202,7 @@ class TestAuthEnabledRejectsNoKey:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_get_result_no_key_returns_401(self, auth_enabled_app):
         app, repo = auth_enabled_app
 
@@ -217,6 +221,7 @@ class TestAuthEnabledRejectsNoKey:
 class TestAuthEnabledRejectsInvalidKey:
     """API_AUTH_ENABLED=true 时，携带不合法 key 应返回 401 INVALID_API_KEY。"""
 
+    @pytest.mark.full_regression
     def test_invalid_key_prompt_returns_401(self, auth_enabled_app):
         app, repo = auth_enabled_app
 
@@ -234,6 +239,7 @@ class TestAuthEnabledRejectsInvalidKey:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_invalid_key_get_scan_returns_401(self, auth_enabled_app):
         app, repo = auth_enabled_app
 
@@ -255,6 +261,7 @@ class TestAuthEnabledRejectsInvalidKey:
 class TestAuthEnabledAllowsValidKey:
     """API_AUTH_ENABLED=true 时，携带合法 key 应正常进入业务逻辑。"""
 
+    @pytest.mark.full_regression
     def test_valid_key_prompt_proceeds(self, auth_enabled_app):
         app, repo = auth_enabled_app
 
@@ -271,6 +278,7 @@ class TestAuthEnabledAllowsValidKey:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_valid_key_get_scan_not_found(self, auth_enabled_app):
         app, repo = auth_enabled_app
 
@@ -293,6 +301,7 @@ class TestAuthEnabledAllowsValidKey:
 class TestAuthDisabledAllowsNoKey:
     """API_AUTH_ENABLED=false 时，所有 /v1/* 无需 key 直接放行。"""
 
+    @pytest.mark.full_regression
     def test_no_key_prompt_allowed_when_auth_disabled(self, auth_disabled_app):
         app, repo = auth_disabled_app
 
@@ -304,6 +313,7 @@ class TestAuthDisabledAllowsNoKey:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_no_key_get_scan_allowed_when_auth_disabled(self, auth_disabled_app):
         app, repo = auth_disabled_app
 
@@ -340,6 +350,7 @@ class TestErrorStructureAndRequestID:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_request_id_in_response_header(self, auth_disabled_app):
         app, repo = auth_disabled_app
 
@@ -351,6 +362,7 @@ class TestErrorStructureAndRequestID:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_request_id_propagated_from_header(self, auth_disabled_app):
         """调用方传入 X-Request-ID 时，响应头和 error.request_id 应回显相同值。"""
         app, repo = auth_disabled_app
@@ -367,6 +379,7 @@ class TestErrorStructureAndRequestID:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_scan_id_in_error_when_applicable(self, auth_disabled_app):
         """SCAN_NOT_FOUND 错误中 error.scan_id 应回填 scan_id。"""
         app, repo = auth_disabled_app
@@ -380,6 +393,7 @@ class TestErrorStructureAndRequestID:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_401_error_has_no_detail_wrapper(self, auth_enabled_app):
         """401 响应不应有 detail 包裹层。"""
         app, repo = auth_enabled_app
@@ -401,6 +415,7 @@ class TestErrorStructureAndRequestID:
 class TestLegacyRoutesUnaffected:
     """legacy /api/* 路径不应因本轮鉴权改动而被误伤。"""
 
+    @pytest.mark.full_regression
     def test_health_check_accessible_without_key_when_auth_enabled(self, auth_enabled_app):
         app, repo = auth_enabled_app
 
@@ -466,6 +481,7 @@ class TestLegacyRoutesUnaffected:
 class TestStartupFailFast:
     """API_AUTH_ENABLED=true 且 API_KEYS 为空时，服务启动必须直接失败。"""
 
+    @pytest.mark.full_regression
     def test_startup_raises_when_auth_enabled_and_keys_empty(self, monkeypatch):
         """验证真实 startup 路径：API_AUTH_ENABLED=true + API_KEYS 空 -> RuntimeError。"""
         import config

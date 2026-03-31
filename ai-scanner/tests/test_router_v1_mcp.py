@@ -496,6 +496,7 @@ class TestRequestValidation:
 class TestURLSecurity:
     """B. URL 安全校验"""
 
+    @pytest.mark.full_regression
     def test_invalid_url_no_scheme_returns_invalid_url(self):
         """没有 scheme 的 URL -> INVALID_URL"""
         app, _ = _make_app()
@@ -511,6 +512,7 @@ class TestURLSecurity:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_invalid_url_empty_hostname_returns_invalid_url(self):
         """空 hostname -> INVALID_URL"""
         app, _ = _make_app()
@@ -526,6 +528,7 @@ class TestURLSecurity:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_unsupported_scheme_ftp_returns_error(self):
         """ftp:// scheme -> UNSUPPORTED_URL_SCHEME"""
         app, _ = _make_app()
@@ -541,6 +544,7 @@ class TestURLSecurity:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_unsupported_scheme_file_returns_error(self):
         """file:// scheme -> UNSUPPORTED_URL_SCHEME"""
         app, _ = _make_app()
@@ -556,6 +560,8 @@ class TestURLSecurity:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.fast_regression
+    @pytest.mark.full_regression
     def test_localhost_hostname_is_blocked(self):
         """localhost -> PRIVATE_NETWORK_BLOCKED, 403"""
         app, _ = _make_app()
@@ -571,6 +577,7 @@ class TestURLSecurity:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_loopback_ipv4_is_blocked(self):
         """127.0.0.1 -> PRIVATE_NETWORK_BLOCKED, 403"""
         app, _ = _make_app()
@@ -586,6 +593,7 @@ class TestURLSecurity:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_loopback_ipv6_is_blocked(self):
         """::1 -> PRIVATE_NETWORK_BLOCKED, 403"""
         app, _ = _make_app()
@@ -601,6 +609,7 @@ class TestURLSecurity:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_private_ip_192_168_is_blocked(self):
         """192.168.x.x -> PRIVATE_NETWORK_BLOCKED, 403"""
         app, _ = _make_app()
@@ -616,6 +625,7 @@ class TestURLSecurity:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_private_ip_10_x_is_blocked(self):
         """10.x.x.x -> PRIVATE_NETWORK_BLOCKED, 403"""
         app, _ = _make_app()
@@ -631,6 +641,7 @@ class TestURLSecurity:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_private_ip_172_16_is_blocked(self):
         """172.16.x.x -> PRIVATE_NETWORK_BLOCKED, 403"""
         app, _ = _make_app()
@@ -646,6 +657,7 @@ class TestURLSecurity:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_domain_resolving_to_private_ip_is_blocked(self):
         """域名解析到私网 -> SSRF_BLOCKED, 403"""
         app, _ = _make_app({"cisco_mcp": MockAdapter("cisco_mcp")})
@@ -664,6 +676,7 @@ class TestURLSecurity:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_domain_resolving_to_loopback_is_blocked(self):
         """域名解析到 127.0.0.1 -> SSRF_BLOCKED, 403"""
         app, _ = _make_app({"cisco_mcp": MockAdapter("cisco_mcp")})
@@ -681,6 +694,7 @@ class TestURLSecurity:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_public_url_is_accepted(self):
         """公网合法 URL 可通过（8.8.8.8 是公网地址）"""
         adapter = MockAdapter("cisco_mcp")
@@ -696,6 +710,7 @@ class TestURLSecurity:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_public_domain_with_public_dns_is_accepted(self):
         """公网域名解析到公网 IP -> 通过"""
         adapter = MockAdapter("cisco_mcp")
@@ -714,6 +729,7 @@ class TestURLSecurity:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    @pytest.mark.full_regression
     def test_dns_resolution_failure_returns_invalid_url(self):
         """DNS 解析失败 -> fail-closed, 返回 400 INVALID_URL"""
         import socket as _socket
