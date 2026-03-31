@@ -1,11 +1,12 @@
-"""Phase 1.6: API Key 鉴权测试。
+"""Phase 1.6/1.8: API Key 鉴权测试。
 
 覆盖：
   A. 鉴权开启时所有 /v1/* 端点拒绝缺失/无效 key
   B. 合法 key 正常放行
   C. 鉴权关闭时无需 key
   D. 错误响应结构为顶层 error + request_id
-  E. legacy /api/* 不受影响（健康检查无需 key）
+  E. legacy /api/* 已下线（1.8 后不再暴露）
+  F. 非 v1 路径的异常处理行为保持 Starlette 默认格式
 """
 
 from __future__ import annotations
@@ -31,7 +32,6 @@ from routers.v1_scans import router as v1_scans_router, set_repository as set_sc
 from routers.v1_prompt import router as v1_prompt_router, set_repository as set_prompt_repo, set_get_adapter as set_prompt_adapter
 from routers.v1_skills import router as v1_skills_router, set_repository as set_skills_repo, set_get_adapter as set_skills_adapter
 from routers.v1_mcp import router as v1_mcp_router, set_repository as set_mcp_repo, set_get_adapter as set_mcp_adapter
-from routers.health import router as health_router
 
 
 # ── Helpers ───────────────────────────────────────────
@@ -108,7 +108,6 @@ def _build_app(tmp_db: str) -> tuple[FastAPI, SQLiteScanTaskRepository]:
     app.add_middleware(_RequestIDMiddleware)
     register_exception_handlers(app)
 
-    app.include_router(health_router)
     app.include_router(v1_scans_router)
     app.include_router(v1_prompt_router)
     app.include_router(v1_skills_router)
@@ -409,21 +408,23 @@ class TestErrorStructureAndRequestID:
         asyncio.get_event_loop().run_until_complete(_run())
 
 
-# ── F. legacy /api/* 不受影响 ─────────────────────────
+# ── F. legacy /api/* 已下线 + 非 v1 异常处理行为 ──────
 
 
-class TestLegacyRoutesUnaffected:
-    """legacy /api/* 路径不应因本轮鉴权改动而被误伤。"""
+class TestLegacyRoutesRemoved:
+    """Phase 1.8: legacy /api/* 路径已从运行时移除；
+    同时验证异常处理器对非 v1 路径仍保持 Starlette 默认格式。"""
 
     @pytest.mark.full_regression
-    def test_health_check_accessible_without_key_when_auth_enabled(self, auth_enabled_app):
+    def test_legacy_health_returns_404_after_removal(self, auth_enabled_app):
+        """1.8 后 /api/health 不再注册，应返回 404。"""
         app, repo = auth_enabled_app
 
         async def _run():
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
                 resp = await client.get("/api/health")
-            # 健康检查不需要 API Key
-            assert resp.status_code == 200
+            # legacy 路由已下线
+            assert resp.status_code == 404
 
         asyncio.get_event_loop().run_until_complete(_run())
 

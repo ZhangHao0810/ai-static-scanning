@@ -96,10 +96,6 @@ def get_adapter(name: str) -> BaseScannerAdapter | None:
 
 # ── 路由注册 ─────────────────────────────────────
 
-from routers import health, tasks
-app.include_router(health.router)
-app.include_router(tasks.router)
-
 # v1 路由 (Phase 1.2)
 from routers.v1_scans import router as v1_scans_router, set_repository
 app.include_router(v1_scans_router)
@@ -121,25 +117,6 @@ from routers.v1_mcp import router as v1_mcp_router
 from routers.v1_mcp import set_repository as set_mcp_repository
 from routers.v1_mcp import set_get_adapter as set_mcp_get_adapter
 app.include_router(v1_mcp_router)
-
-# 按 Phase 逐步注册扫描路由
-try:
-    from routers import prompt
-    app.include_router(prompt.router)
-except Exception:
-    pass
-
-try:
-    from routers import skills
-    app.include_router(skills.router)
-except Exception:
-    pass
-
-try:
-    from routers import mcp
-    app.include_router(mcp.router)
-except Exception:
-    pass
 
 
 # ── 启动事件 ─────────────────────────────────────
