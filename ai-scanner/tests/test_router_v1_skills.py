@@ -31,6 +31,7 @@ from repositories.sqlite import SQLiteScanTaskRepository
 from routers.v1_scans import router as v1_scans_router
 from routers.v1_scans import set_repository as set_scans_repository
 from routers.v1_skills import (
+    _resolve_skill_root,
     convert_scanner_result,
     router,
     set_get_adapter,
@@ -155,7 +156,11 @@ def _with_adapters(adapters_dict, adapter_map):
 
 
 def _valid_zip_file() -> bytes:
-    return _make_zip({"skill.py": "def hello(): pass", "manifest.json": '{"name":"test"}'})
+    return _make_zip({
+        "SKILL.md": "# test skill",
+        "skill.py": "def hello(): pass",
+        "manifest.json": '{"name":"test"}',
+    })
 
 
 def _make_finding_result(engine_name: str = "cisco_skill") -> ScannerResult:
@@ -487,7 +492,7 @@ class TestZipSecurity:
         result = validate_and_extract(_valid_zip_file())
         try:
             assert os.path.isdir(result.extract_dir)
-            assert result.entry_count == 2
+            assert result.entry_count == 3
         finally:
             cleanup(result)
 
@@ -1163,3 +1168,152 @@ class TestTestdataSamples:
                 assert result.entry_count > 0, f"{name}: no entries"
             finally:
                 cleanup(result)
+
+
+# ── Skill 根目录解析 ─────────────────────────────────
+
+
+class TestSkillRootResolution:
+    """_resolve_skill_root 的单元测试与路由集成测试（ZIP 包装目录兼容性）。"""
+
+    # ── 辅助 ──────────────────────────────────────────
+
+    @staticmethod
+    def _make_dir_tree(base: str, files: list[str]) -> None:
+        """在 base 下按 files 路径列表创建空文件（自动创建父目录）。"""
+        for rel_path in files:
+            full = os.path.join(base, rel_path)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w") as f:
+                f.write("")
+
+    @staticmethod
+    def _make_wrapped_zip(inner_path: str) -> bytes:
+        """构造一个 SKILL.md 在子目录内的 ZIP，例如 inner_path='wrapper/SKILL.md'。"""
+        return _make_zip({inner_path: "# skill", "wrapper/skill.py": "pass"})
+
+    # ── 单元测试：直接调用 _resolve_skill_root ─────────
+
+    def test_skill_md_at_root_returns_extract_dir(self, tmp_path):
+        """根目录直接有 SKILL.md -> 返回 extract_dir 本身（保持原行为）。"""
+        base = str(tmp_path)
+        self._make_dir_tree(base, ["SKILL.md", "skill.py"])
+        assert _resolve_skill_root(base) == base
+
+    def test_single_wrapper_folder_resolved(self, tmp_path):
+        """单层包装目录 some-folder/SKILL.md -> 返回 some-folder 路径。"""
+        base = str(tmp_path)
+        self._make_dir_tree(base, ["some-folder/SKILL.md", "some-folder/skill.py"])
+        result = _resolve_skill_root(base)
+        assert result == os.path.join(base, "some-folder")
+
+    def test_deep_nesting_single_skill_md_resolved(self, tmp_path):
+        """更深层嵌套 a/b/SKILL.md（全包内仅 1 个）-> 返回 a/b 路径。"""
+        base = str(tmp_path)
+        self._make_dir_tree(base, ["a/b/SKILL.md", "a/b/skill.py", "a/readme.txt"])
+        result = _resolve_skill_root(base)
+        assert result == os.path.join(base, "a", "b")
+
+    def test_no_skill_md_raises_missing_required_field(self, tmp_path):
+        """ZIP 内没有 SKILL.md -> 抛出 ApiError MISSING_REQUIRED_FIELD，含清晰提示。"""
+        from api_errors import ApiError
+        base = str(tmp_path)
+        self._make_dir_tree(base, ["skill.py", "manifest.json"])
+        with pytest.raises(ApiError) as exc_info:
+            _resolve_skill_root(base)
+        assert exc_info.value.code == "MISSING_REQUIRED_FIELD"
+        assert "SKILL.md" in exc_info.value.message
+
+    def test_multiple_skill_md_raises_invalid_field_value(self, tmp_path):
+        """ZIP 内有多个 SKILL.md -> 抛出 ApiError INVALID_FIELD_VALUE，提示存在歧义。"""
+        from api_errors import ApiError
+        base = str(tmp_path)
+        self._make_dir_tree(base, [
+            "skill_a/SKILL.md", "skill_a/code.py",
+            "skill_b/SKILL.md", "skill_b/code.py",
+        ])
+        with pytest.raises(ApiError) as exc_info:
+            _resolve_skill_root(base)
+        assert exc_info.value.code == "INVALID_FIELD_VALUE"
+        assert "ambiguous" in exc_info.value.message.lower()
+
+    # ── 路由集成测试 ───────────────────────────────────
+
+    def test_route_accepts_wrapped_zip_and_completes(self, app_and_repo):
+        """上传 some-folder/SKILL.md 的包装 ZIP -> 路由应返回 202 并最终完成。"""
+        app, repo, adapters = app_and_repo
+
+        class PathCapturingAdapter(MockAdapter):
+            def __init__(self):
+                super().__init__("cisco_skill")
+                self.captured_path: str | None = None
+
+            async def scan(self, **kwargs):
+                self.captured_path = kwargs.get("path")
+                return await super().scan(**kwargs)
+
+        capturing = PathCapturingAdapter()
+        _with_adapters(adapters, {"cisco_skill": capturing})
+        wrapped_zip = self._make_wrapped_zip("wrapper/SKILL.md")
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/skills",
+                    files={"file": ("wrapped.zip", wrapped_zip, "application/zip")},
+                    data={"engines": "skill_scanner"},
+                )
+                assert resp.status_code == 202
+                scan_id = resp.json()["scan_id"]
+                task_data = await _poll_until_done(client, scan_id)
+            assert task_data["status"] in ("completed", "partial_success")
+            # 引擎收到的路径应是内层 wrapper 目录，而非 extract_dir
+            assert capturing.captured_path is not None
+            assert os.path.basename(capturing.captured_path) == "wrapper"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_route_fails_when_no_skill_md_in_zip(self, app_and_repo):
+        """上传不含 SKILL.md 的 ZIP -> 任务应失败，状态 failed。"""
+        app, repo, adapters = app_and_repo
+        _with_adapters(adapters, {"cisco_skill": MockAdapter("cisco_skill")})
+        no_skill_zip = _make_zip({"code.py": "pass", "manifest.json": "{}"})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/skills",
+                    files={"file": ("no_skill.zip", no_skill_zip, "application/zip")},
+                    data={"engines": "skill_scanner"},
+                )
+                assert resp.status_code == 202
+                scan_id = resp.json()["scan_id"]
+                task_data = await _poll_until_done(client, scan_id)
+            assert task_data["status"] == "failed"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_route_fails_when_multiple_skill_md_in_zip(self, app_and_repo):
+        """上传含多个 SKILL.md 的 ZIP -> 任务应失败，状态 failed。"""
+        app, repo, adapters = app_and_repo
+        _with_adapters(adapters, {"cisco_skill": MockAdapter("cisco_skill")})
+        multi_zip = _make_zip({
+            "skill_a/SKILL.md": "# a",
+            "skill_a/code.py": "pass",
+            "skill_b/SKILL.md": "# b",
+            "skill_b/code.py": "pass",
+        })
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/skills",
+                    files={"file": ("multi_skill.zip", multi_zip, "application/zip")},
+                    data={"engines": "skill_scanner"},
+                )
+                assert resp.status_code == 202
+                scan_id = resp.json()["scan_id"]
+                task_data = await _poll_until_done(client, scan_id)
+            assert task_data["status"] == "failed"
+
+        asyncio.get_event_loop().run_until_complete(_run())

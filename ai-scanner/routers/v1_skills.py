@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from typing import Annotated, Any, Optional
 
 import config as _config
@@ -207,6 +208,47 @@ def _build_call_kwargs(
     return {"path": extract_dir}
 
 
+# ── Skill 根目录解析 ─────────────────────────────────
+
+
+def _resolve_skill_root(extract_dir: str) -> str:
+    """解析 ZIP 内实际包含 SKILL.md 的 skill 根目录。
+
+    规则：
+    - 根目录直接存在 SKILL.md → 返回 extract_dir（保持原有行为）
+    - 根目录无 SKILL.md → 递归查找所有 SKILL.md：
+        - 恰好 1 个 → 返回其所在目录
+        - 0 个 → raise ApiError(MISSING_REQUIRED_FIELD)
+        - 多个 → raise ApiError(INVALID_FIELD_VALUE)，提示存在歧义
+    """
+    if os.path.isfile(os.path.join(extract_dir, "SKILL.md")):
+        return extract_dir
+
+    skill_md_dirs: list[str] = []
+    for dirpath, _dirnames, filenames in os.walk(extract_dir):
+        if "SKILL.md" in filenames:
+            skill_md_dirs.append(dirpath)
+
+    if len(skill_md_dirs) == 0:
+        raise ApiError(
+            "MISSING_REQUIRED_FIELD",
+            "ZIP contains no SKILL.md file; cannot determine skill root directory",
+        )
+
+    if len(skill_md_dirs) > 1:
+        candidates = ", ".join(
+            os.path.relpath(p, extract_dir) for p in sorted(skill_md_dirs)
+        )
+        raise ApiError(
+            "INVALID_FIELD_VALUE",
+            f"ZIP contains {len(skill_md_dirs)} SKILL.md files ({candidates}); "
+            "ambiguous skill root — package exactly one skill per ZIP",
+        )
+
+    resolved = skill_md_dirs[0]
+    return resolved
+
+
 # ── 引擎选择 ─────────────────────────────────────────
 
 
@@ -333,9 +375,23 @@ async def _background_scan(
             await fail_scan_task(repo, scan_id, api_err.code)
             return
 
+        # 解析实际 skill 根目录（支持单层/多层包装目录）
+        try:
+            skill_root = _resolve_skill_root(extract_result.extract_dir)
+        except ApiError as exc:
+            logger.warning("Skills scan %s: skill root resolution failed: %s", scan_id, exc.message)
+            await fail_scan_task(repo, scan_id, exc.code)
+            return
+        if skill_root != extract_result.extract_dir:
+            logger.info(
+                "Skills scan %s: using skill root %r (wrapped inside extract_dir)",
+                scan_id,
+                os.path.relpath(skill_root, extract_result.extract_dir),
+            )
+
         result = await _run_scan(
             scan_id,
-            extract_result.extract_dir,
+            skill_root,
             executable_engines,
             unavailable_engine_results,
             engine_options,
