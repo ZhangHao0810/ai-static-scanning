@@ -14,7 +14,7 @@
 当前状态：`in_progress`
 
 当前流程状态：
-`analysis`
+`implementation`
 
 ## 3. 子阶段列表
 | 子阶段 | 名称 | 目标 | 状态 |
@@ -40,7 +40,9 @@
 7. `docs/spec/统一API-数据模型说明.md`
 8. `docs/spec/统一API-错误码规范.md`
 9. `docs/phases/phase-01-统一API基础能力/1.8-legacy-接口下线与移除.md`
-10. `docs/review/phase-01-1.7-Codex-复审意见.md`
+10. `docs/plan/phase-01-1.8-Codex-实施计划.md`
+11. `docs/plan/phase-01-1.8-Codex-开工说明与审查要求.md`
+12. `docs/review/phase-01-1.7-Codex-复审意见.md`
 
 ## 5. 推荐推进顺序
 建议顺序：
@@ -65,10 +67,10 @@
 推荐原因：
 - `1.7` 已完成并通过 Codex 复审
 - 当前 `/v1/*` 主路径已具备可交付的回归基线
-- 下一步最需要的是清理 legacy `/api/*` 路径，避免仓库长期处于双轨并存状态
+- 当前代码中仍有真实注册的 legacy `/api/*` 入口，需要尽快清理
 
 当前推荐流程：
-- Codex：输出 `1.8` 正式实施计划、开工说明与清理边界
+- Codex：已输出 `1.8` 正式实施计划、开工说明与清理边界
 - Claude：仅按 `1.8` 正式计划实施 legacy 清理，不自行扩张到 Phase 2 / 3
 
 测试与回归基线说明：
