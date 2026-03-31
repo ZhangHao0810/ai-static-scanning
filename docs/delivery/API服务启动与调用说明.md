@@ -1,4 +1,4 @@
-﻿# API 服务启动与调用说明
+# API 服务启动与调用说明
 
 ## 1. 文档目的
 
@@ -260,6 +260,8 @@ curl -X POST "http://localhost:8080/v1/scans/skills" \
 ### 6.3 MCP 扫描
 
 当前 v1 只支持 `target_mode=remote`，并且只支持异步模式。
+
+备注：MCP 的远程地址不要求必须以 `/sse` 结尾。应以目标服务真实暴露的 remote 入口为准；如果对方服务实际入口就是 `/sse`，则应传完整的 `/sse` URL。
 
 ```bash
 curl -X POST "http://localhost:8080/v1/scans/mcp" \
