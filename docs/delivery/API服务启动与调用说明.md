@@ -263,6 +263,8 @@ curl -X POST "http://localhost:8080/v1/scans/skills" \
 
 备注：MCP 的远程地址不要求必须以 `/sse` 结尾。应以目标服务真实暴露的 remote 入口为准；如果对方服务实际入口就是 `/sse`，则应传完整的 `/sse` URL。
 
+当前限制：本版本 /v1/scans/mcp 还不支持在请求体里传 Bearer Token、API Key 或自定义鉴权 Header；因此更适合测试无需鉴权的公网 remote MCP。
+
 ```bash
 curl -X POST "http://localhost:8080/v1/scans/mcp" \
   -H "Content-Type: application/json" \
