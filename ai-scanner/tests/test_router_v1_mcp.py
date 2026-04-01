@@ -1800,3 +1800,151 @@ class TestRemoteAuth:
             assert task.request_meta.get("remote_auth_type") == "none"
 
         asyncio.get_event_loop().run_until_complete(_run())
+
+    # ── F.4 受保护头覆盖校验（Phase 1.9 复审 2.2）────────
+
+    @pytest.mark.full_regression
+    def test_bearer_custom_headers_authorization_conflict_is_rejected(self):
+        """bearer + custom_headers.Authorization -> INVALID_FIELD_VALUE（禁止覆盖受保护头）"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {
+                            "auth_type": "bearer",
+                            "bearer_token": "tok-real",
+                            "custom_headers": {"Authorization": "Bearer tok-override"},
+                        },
+                    },
+                )
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_bearer_custom_headers_authorization_case_insensitive_is_rejected(self):
+        """bearer + custom_headers['authorization']（小写）-> INVALID_FIELD_VALUE"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {
+                            "auth_type": "bearer",
+                            "bearer_token": "tok-real",
+                            "custom_headers": {"authorization": "Bearer tok-override"},
+                        },
+                    },
+                )
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_none_auth_custom_headers_authorization_is_rejected(self):
+        """auth_type=none + custom_headers.Authorization -> INVALID_FIELD_VALUE（Authorization 始终受保护）"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {
+                            "auth_type": "none",
+                            "custom_headers": {"Authorization": "Bearer injected"},
+                        },
+                    },
+                )
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_apikey_custom_headers_same_header_name_is_rejected(self):
+        """apikey + custom_headers[api_key_header] -> INVALID_FIELD_VALUE（禁止覆盖 api_key_header）"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {
+                            "auth_type": "apikey",
+                            "api_key": "real-key",
+                            "api_key_header": "X-API-Key",
+                            "custom_headers": {"X-API-Key": "override-key"},
+                        },
+                    },
+                )
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_apikey_custom_headers_same_header_name_case_insensitive_is_rejected(self):
+        """apikey + custom_headers[api_key_header 小写] -> INVALID_FIELD_VALUE（大小写不敏感）"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {
+                            "auth_type": "apikey",
+                            "api_key": "real-key",
+                            "api_key_header": "X-API-Key",
+                            "custom_headers": {"x-api-key": "override-key"},
+                        },
+                    },
+                )
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_apikey_custom_headers_different_key_is_accepted(self):
+        """apikey + custom_headers 使用不同 header 名 -> 应接受（返回 202）"""
+        adapter = MockAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {
+                            "auth_type": "apikey",
+                            "api_key": "real-key",
+                            "api_key_header": "X-API-Key",
+                            "custom_headers": {"X-Org-Id": "org-99"},
+                        },
+                    },
+                )
+                assert resp.status_code == 202
+
+        asyncio.get_event_loop().run_until_complete(_run())

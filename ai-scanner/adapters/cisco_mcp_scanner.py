@@ -94,7 +94,7 @@ class CiscoMCPScannerAdapter(BaseScannerAdapter):
             if scan_tools:
                 scan_kwargs: dict[str, Any] = {"analyzers": analyzer_enums}
                 if auth_headers:
-                    scan_kwargs["headers"] = auth_headers
+                    scan_kwargs["http_headers"] = auth_headers
                 results = await scanner.scan_remote_server_tools(server_url, **scan_kwargs)
                 all_results.extend(results)
 
@@ -102,7 +102,7 @@ class CiscoMCPScannerAdapter(BaseScannerAdapter):
                 try:
                     scan_kwargs = {"analyzers": analyzer_enums}
                     if auth_headers:
-                        scan_kwargs["headers"] = auth_headers
+                        scan_kwargs["http_headers"] = auth_headers
                     results = await scanner.scan_remote_server_prompts(server_url, **scan_kwargs)
                     all_results.extend(results)
                 except Exception:
@@ -112,7 +112,7 @@ class CiscoMCPScannerAdapter(BaseScannerAdapter):
                 try:
                     scan_kwargs = {"analyzers": analyzer_enums}
                     if auth_headers:
-                        scan_kwargs["headers"] = auth_headers
+                        scan_kwargs["http_headers"] = auth_headers
                     results = await scanner.scan_remote_server_resources(server_url, **scan_kwargs)
                     all_results.extend(results)
                 except Exception:

@@ -494,6 +494,12 @@ async def scan_mcp(request: Request):
                     "INVALID_FIELD_VALUE",
                     "remote_auth.custom_headers must be a JSON object",
                 )
+            # 确定受保护的头名集合（大小写不敏感比较）
+            protected_headers: set[str] = {"authorization"}
+            if auth_type == "apikey":
+                _akh = raw_auth.get("api_key_header")
+                if _akh and isinstance(_akh, str) and _akh.strip():
+                    protected_headers.add(_akh.strip().lower())
             for k, v in custom_headers.items():
                 if not isinstance(k, str) or not k.strip():
                     raise ApiError(
@@ -504,6 +510,11 @@ async def scan_mcp(request: Request):
                     raise ApiError(
                         "INVALID_FIELD_VALUE",
                         "remote_auth.custom_headers values must be non-empty strings",
+                    )
+                if k.strip().lower() in protected_headers:
+                    raise ApiError(
+                        "INVALID_FIELD_VALUE",
+                        f"remote_auth.custom_headers must not override protected header '{k.strip()}'",
                     )
         remote_auth_obj = MCPRemoteAuthRequest(
             auth_type=auth_type,
