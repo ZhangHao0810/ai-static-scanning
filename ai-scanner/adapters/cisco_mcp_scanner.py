@@ -36,6 +36,30 @@ class CiscoMCPScannerAdapter(BaseScannerAdapter):
             kwargs["endpoint_url"] = config.AI_DEFENSE_ENDPOINT
         return MCPConfig(**kwargs)
 
+    def _build_auth_headers(self, remote_auth: Any) -> dict[str, str]:
+        """从 MCPRemoteAuthRequest 对象构造 HTTP 鉴权头字典。
+
+        安全约束：本方法仅用于传递给底层扫描器，不得将返回值写入日志、
+        request_meta、数据库或错误响应。
+        """
+        headers: dict[str, str] = {}
+        if remote_auth is None:
+            return headers
+        auth_type = getattr(remote_auth, "auth_type", "none")
+        if auth_type == "bearer":
+            token = getattr(remote_auth, "bearer_token", None)
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+        elif auth_type == "apikey":
+            key = getattr(remote_auth, "api_key", None)
+            header_name = getattr(remote_auth, "api_key_header", None)
+            if key and header_name:
+                headers[header_name] = key
+        custom = getattr(remote_auth, "custom_headers", None)
+        if custom:
+            headers.update(custom)
+        return headers
+
     async def _scan_remote(
         self,
         server_url: str,
@@ -43,12 +67,14 @@ class CiscoMCPScannerAdapter(BaseScannerAdapter):
         scan_prompts: bool = True,
         scan_resources: bool = True,
         analyzers: list[str] | None = None,
+        remote_auth: Any = None,
     ) -> ScannerResult:
         from mcpscanner import Scanner
         from mcpscanner.core.models import AnalyzerEnum
 
         start = time.time()
         findings: list[UnifiedFinding] = []
+        auth_headers = self._build_auth_headers(remote_auth)
 
         try:
             scanner = Scanner(self._build_config())
@@ -66,25 +92,28 @@ class CiscoMCPScannerAdapter(BaseScannerAdapter):
 
             all_results = []
             if scan_tools:
-                results = await scanner.scan_remote_server_tools(
-                    server_url, analyzers=analyzer_enums
-                )
+                scan_kwargs: dict[str, Any] = {"analyzers": analyzer_enums}
+                if auth_headers:
+                    scan_kwargs["headers"] = auth_headers
+                results = await scanner.scan_remote_server_tools(server_url, **scan_kwargs)
                 all_results.extend(results)
 
             if scan_prompts:
                 try:
-                    results = await scanner.scan_remote_server_prompts(
-                        server_url, analyzers=analyzer_enums
-                    )
+                    scan_kwargs = {"analyzers": analyzer_enums}
+                    if auth_headers:
+                        scan_kwargs["headers"] = auth_headers
+                    results = await scanner.scan_remote_server_prompts(server_url, **scan_kwargs)
                     all_results.extend(results)
                 except Exception:
                     pass
 
             if scan_resources:
                 try:
-                    results = await scanner.scan_remote_server_resources(
-                        server_url, analyzers=analyzer_enums
-                    )
+                    scan_kwargs = {"analyzers": analyzer_enums}
+                    if auth_headers:
+                        scan_kwargs["headers"] = auth_headers
+                    results = await scanner.scan_remote_server_resources(server_url, **scan_kwargs)
                     all_results.extend(results)
                 except Exception:
                     pass
@@ -136,4 +165,5 @@ class CiscoMCPScannerAdapter(BaseScannerAdapter):
             scan_prompts=kwargs.get("scan_prompts", True),
             scan_resources=kwargs.get("scan_resources", True),
             analyzers=kwargs.get("analyzers"),
+            remote_auth=kwargs.get("remote_auth"),
         )

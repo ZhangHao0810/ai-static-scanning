@@ -1253,3 +1253,550 @@ class TestEngineOptions:
                 assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
 
         asyncio.get_event_loop().run_until_complete(_run())
+
+
+# ══════════════════════════════════════════════════════
+# F. MCP Remote 鉴权（Phase 1.9）
+# ══════════════════════════════════════════════════════
+
+
+class TestRemoteAuth:
+    """F. MCP Remote 鉴权校验、透传与脱敏（Phase 1.9）。"""
+
+    # ── F.1 模型/校验测试 ─────────────────────────────
+
+    @pytest.mark.full_regression
+    def test_no_remote_auth_is_backward_compatible(self):
+        """不传 remote_auth -> 仍正常返回 202（旧请求兼容）"""
+        adapter = MockAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": _PUBLIC_URL},
+                )
+                assert resp.status_code == 202
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_remote_auth_none_type_is_accepted(self):
+        """auth_type=none -> 返回 202"""
+        adapter = MockAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {"auth_type": "none"},
+                    },
+                )
+                assert resp.status_code == 202
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_bearer_with_token_is_accepted(self):
+        """auth_type=bearer + bearer_token -> 返回 202"""
+        adapter = MockAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {"auth_type": "bearer", "bearer_token": "tok-secret"},
+                    },
+                )
+                assert resp.status_code == 202
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_bearer_missing_token_returns_missing_required_field(self):
+        """auth_type=bearer 缺 bearer_token -> MISSING_REQUIRED_FIELD"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {"auth_type": "bearer"},
+                    },
+                )
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "MISSING_REQUIRED_FIELD"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_bearer_empty_token_returns_missing_required_field(self):
+        """auth_type=bearer bearer_token 为空串 -> MISSING_REQUIRED_FIELD"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {"auth_type": "bearer", "bearer_token": "   "},
+                    },
+                )
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "MISSING_REQUIRED_FIELD"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_apikey_with_key_and_header_is_accepted(self):
+        """auth_type=apikey + api_key + api_key_header -> 返回 202"""
+        adapter = MockAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {
+                            "auth_type": "apikey",
+                            "api_key": "my-secret-key",
+                            "api_key_header": "X-API-Key",
+                        },
+                    },
+                )
+                assert resp.status_code == 202
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_apikey_missing_api_key_returns_missing_required_field(self):
+        """auth_type=apikey 缺 api_key -> MISSING_REQUIRED_FIELD"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {"auth_type": "apikey", "api_key_header": "X-API-Key"},
+                    },
+                )
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "MISSING_REQUIRED_FIELD"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_apikey_missing_header_name_returns_missing_required_field(self):
+        """auth_type=apikey 缺 api_key_header -> MISSING_REQUIRED_FIELD"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {"auth_type": "apikey", "api_key": "my-secret-key"},
+                    },
+                )
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "MISSING_REQUIRED_FIELD"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_invalid_auth_type_returns_invalid_field_value(self):
+        """auth_type=oauth -> INVALID_FIELD_VALUE"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {"auth_type": "oauth"},
+                    },
+                )
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_remote_auth_not_object_returns_invalid_field_value(self):
+        """remote_auth 为非对象 -> INVALID_FIELD_VALUE"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": "bearer-token-string",
+                    },
+                )
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_custom_headers_with_valid_kv_is_accepted(self):
+        """valid custom_headers -> 返回 202"""
+        adapter = MockAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {
+                            "auth_type": "none",
+                            "custom_headers": {"X-Org-Id": "org-123"},
+                        },
+                    },
+                )
+                assert resp.status_code == 202
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_custom_headers_empty_key_returns_invalid(self):
+        """custom_headers 空 key -> INVALID_FIELD_VALUE"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {
+                            "auth_type": "none",
+                            "custom_headers": {"": "some-value"},
+                        },
+                    },
+                )
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_custom_headers_empty_value_returns_invalid(self):
+        """custom_headers 空 value -> INVALID_FIELD_VALUE"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {
+                            "auth_type": "none",
+                            "custom_headers": {"X-Header": "   "},
+                        },
+                    },
+                )
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_custom_headers_not_object_returns_invalid(self):
+        """custom_headers 非对象 -> INVALID_FIELD_VALUE"""
+        app, _ = _make_app()
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {
+                            "auth_type": "none",
+                            "custom_headers": ["X-Header: value"],
+                        },
+                    },
+                )
+                assert resp.status_code == 422
+                assert resp.json()["error"]["code"] == "INVALID_FIELD_VALUE"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    # ── F.2 透传测试 ──────────────────────────────────
+
+    @pytest.mark.full_regression
+    def test_bearer_auth_passes_remote_auth_to_mcp_scanner(self):
+        """bearer 鉴权 -> mcp_scanner 的 scan() 收到 remote_auth 对象"""
+        capturing = KwargsCapturingAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": capturing})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {"auth_type": "bearer", "bearer_token": "tok-abc"},
+                    },
+                )
+                scan_id = resp.json()["scan_id"]
+                await _poll_until_done(client, scan_id)
+
+            remote_auth = capturing.captured_kwargs.get("remote_auth")
+            assert remote_auth is not None
+            assert remote_auth.auth_type == "bearer"
+            assert remote_auth.bearer_token == "tok-abc"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_apikey_auth_passes_remote_auth_to_mcp_scanner(self):
+        """apikey 鉴权 -> mcp_scanner 的 scan() 收到 remote_auth 对象"""
+        capturing = KwargsCapturingAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": capturing})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {
+                            "auth_type": "apikey",
+                            "api_key": "my-key",
+                            "api_key_header": "X-API-Key",
+                        },
+                    },
+                )
+                scan_id = resp.json()["scan_id"]
+                await _poll_until_done(client, scan_id)
+
+            remote_auth = capturing.captured_kwargs.get("remote_auth")
+            assert remote_auth is not None
+            assert remote_auth.auth_type == "apikey"
+            assert remote_auth.api_key == "my-key"
+            assert remote_auth.api_key_header == "X-API-Key"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_custom_headers_pass_remote_auth_to_mcp_scanner(self):
+        """custom_headers -> mcp_scanner 的 scan() 收到 remote_auth 含 custom_headers"""
+        capturing = KwargsCapturingAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": capturing})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {
+                            "auth_type": "none",
+                            "custom_headers": {"X-Org-Id": "org-999"},
+                        },
+                    },
+                )
+                scan_id = resp.json()["scan_id"]
+                await _poll_until_done(client, scan_id)
+
+            remote_auth = capturing.captured_kwargs.get("remote_auth")
+            assert remote_auth is not None
+            assert remote_auth.custom_headers == {"X-Org-Id": "org-999"}
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_nova_does_not_receive_remote_auth(self):
+        """nova 引擎调用参数不含 remote_auth"""
+        mcp_adapter = MockAdapter("cisco_mcp")
+        nova_capturing = KwargsCapturingAdapter("nova")
+        app, _ = _make_app({"cisco_mcp": mcp_adapter, "nova": nova_capturing})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "engines": ["mcp_scanner", "nova"],
+                        "remote_auth": {"auth_type": "bearer", "bearer_token": "tok-xyz"},
+                    },
+                )
+                scan_id = resp.json()["scan_id"]
+                await _poll_until_done(client, scan_id)
+
+            assert "remote_auth" not in nova_capturing.captured_kwargs
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    # ── F.3 脱敏安全测试 ──────────────────────────────
+
+    @pytest.mark.full_regression
+    def test_request_meta_does_not_contain_bearer_token(self):
+        """request_meta 中不包含 bearer_token 值"""
+        adapter = MockAdapter("cisco_mcp")
+        app, repo = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {"auth_type": "bearer", "bearer_token": "super-secret-token"},
+                    },
+                )
+                scan_id = resp.json()["scan_id"]
+
+            task = await repo.get_task(scan_id)
+            meta_str = str(task.request_meta)
+            assert "super-secret-token" not in meta_str
+            assert task.request_meta.get("has_remote_auth") is True
+            assert task.request_meta.get("remote_auth_type") == "bearer"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_request_meta_does_not_contain_api_key(self):
+        """request_meta 中不包含 api_key 值"""
+        adapter = MockAdapter("cisco_mcp")
+        app, repo = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {
+                            "auth_type": "apikey",
+                            "api_key": "my-ultra-secret-key",
+                            "api_key_header": "X-API-Key",
+                        },
+                    },
+                )
+                scan_id = resp.json()["scan_id"]
+
+            task = await repo.get_task(scan_id)
+            meta_str = str(task.request_meta)
+            assert "my-ultra-secret-key" not in meta_str
+            assert task.request_meta.get("has_remote_auth") is True
+            assert task.request_meta.get("remote_auth_type") == "apikey"
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_request_meta_records_custom_header_names_only(self):
+        """request_meta 中 custom_header_names 只含 key，不含 value"""
+        adapter = MockAdapter("cisco_mcp")
+        app, repo = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {
+                            "auth_type": "none",
+                            "custom_headers": {"X-Org-Id": "secret-org-id"},
+                        },
+                    },
+                )
+                scan_id = resp.json()["scan_id"]
+
+            task = await repo.get_task(scan_id)
+            meta_str = str(task.request_meta)
+            assert "secret-org-id" not in meta_str
+            assert "X-Org-Id" in task.request_meta.get("custom_header_names", [])
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_result_does_not_contain_bearer_token(self):
+        """扫描结果中不出现 bearer_token 明文"""
+        adapter = MockAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "remote_auth": {"auth_type": "bearer", "bearer_token": "tok-should-not-appear"},
+                        "include_raw_results": True,
+                    },
+                )
+                scan_id = resp.json()["scan_id"]
+                await _poll_until_done(client, scan_id)
+                result_resp = await client.get(f"/v1/scans/{scan_id}/result")
+
+            result_str = str(result_resp.json())
+            assert "tok-should-not-appear" not in result_str
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
+    def test_no_remote_auth_request_meta_has_false_flag(self):
+        """无 remote_auth 时，request_meta.has_remote_auth == False"""
+        adapter = MockAdapter("cisco_mcp")
+        app, repo = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={"target_mode": "remote", "server_url": _PUBLIC_URL},
+                )
+                scan_id = resp.json()["scan_id"]
+
+            task = await repo.get_task(scan_id)
+            assert task.request_meta.get("has_remote_auth") is False
+            assert task.request_meta.get("remote_auth_type") == "none"
+
+        asyncio.get_event_loop().run_until_complete(_run())

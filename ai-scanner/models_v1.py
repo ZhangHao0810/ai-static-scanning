@@ -263,6 +263,22 @@ class SkillsScanRequest(BaseModel):
     include_raw_results: bool = False
 
 
+class MCPRemoteAuthRequest(BaseModel):
+    """MCP Remote 显式鉴权参数（无交互，由调用方一次性提供）。
+
+    安全约束：
+    - 本对象中的敏感值（bearer_token / api_key / custom_headers value）
+      不得写入 request_meta、数据库、错误响应或结果对象。
+    - request_meta 中只保留脱敏摘要：has_remote_auth / remote_auth_type / custom_header_names。
+    """
+
+    auth_type: Literal["none", "bearer", "apikey"] = "none"
+    bearer_token: Optional[str] = None
+    api_key: Optional[str] = None
+    api_key_header: Optional[str] = None
+    custom_headers: Optional[dict[str, str]] = None
+
+
 class MCPScanRequest(BaseModel):
     """MCP 扫描请求。"""
 
@@ -276,6 +292,7 @@ class MCPScanRequest(BaseModel):
     engines: Optional[list[EngineName]] = None
     engine_options: Optional[dict[str, Any]] = None
     include_raw_results: bool = False
+    remote_auth: Optional[MCPRemoteAuthRequest] = None
 
 
 # ── 错误模型 ──────────────────────────────────────────

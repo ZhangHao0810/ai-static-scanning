@@ -27,6 +27,7 @@ from models_v1 import (
     EngineStatus,
     FindingEvidence,
     FindingLocation,
+    MCPRemoteAuthRequest,
     ResultSemantics,
     ScanResult,
     ScanStatus,
@@ -195,14 +196,20 @@ def _build_call_kwargs(
     engine: EngineName,
     server_url: str,
     engine_options: dict[str, Any] | None,
+    remote_auth: MCPRemoteAuthRequest | None = None,
 ) -> dict[str, Any]:
-    """为各引擎构造调用参数。"""
+    """为各引擎构造调用参数。
+
+    remote_auth 只透传给 mcp_scanner；nova 保持原有调用方式不变。
+    """
     if engine == EngineName.MCP_SCANNER:
         opts = (engine_options or {}).get("mcp_scanner", {})
         kwargs: dict[str, Any] = {"server_url": server_url}
         for key in _MCP_SCANNER_ALLOWED_OPTIONS:
             if key in opts:
                 kwargs[key] = opts[key]
+        if remote_auth is not None:
+            kwargs["remote_auth"] = remote_auth
         return kwargs
     elif engine == EngineName.NOVA:
         return {"scan_type": "mcp", "target": server_url}
@@ -264,13 +271,14 @@ async def _run_scan(
     engine_options: dict[str, Any] | None,
     include_raw_results: bool,
     timeout: float,
+    remote_auth: MCPRemoteAuthRequest | None = None,
 ) -> ScanResult:
     """执行引擎扫描、转换、聚合，返回 ScanResult。"""
     tasks = []
     for eng in executable_engines:
         adapter_name = _MCP_ENGINE_TO_ADAPTER[eng]
         adapter = _get_adapter_fn(adapter_name)
-        call_kwargs = _build_call_kwargs(eng, server_url, engine_options)
+        call_kwargs = _build_call_kwargs(eng, server_url, engine_options, remote_auth)
         tasks.append(_execute_one_engine(eng.value, adapter, call_kwargs, timeout))
 
     legacy_results: list[ScannerResult] = await asyncio.gather(*tasks)
@@ -319,6 +327,7 @@ async def _background_scan(
     engine_options: dict[str, Any] | None,
     include_raw_results: bool,
     timeout: float,
+    remote_auth: MCPRemoteAuthRequest | None = None,
 ) -> None:
     """异步模式的后台扫描任务，带顶层 try/except 兜底。"""
     repo = _get_repo()
@@ -333,6 +342,7 @@ async def _background_scan(
             engine_options,
             include_raw_results,
             timeout,
+            remote_auth,
         )
 
         if result.status == ScanStatus.FAILED:
@@ -445,6 +455,64 @@ async def scan_mcp(request: Request):
         raise ApiError("INVALID_FIELD_VALUE", "Field 'include_raw_results' must be a boolean")
     include_raw_results: bool = raw_include
 
+    # ── remote_auth 解析与校验 ──
+    raw_auth = body.get("remote_auth")
+    remote_auth_obj: MCPRemoteAuthRequest | None = None
+    if raw_auth is not None:
+        if not isinstance(raw_auth, dict):
+            raise ApiError("INVALID_FIELD_VALUE", "Field 'remote_auth' must be a JSON object")
+        auth_type = raw_auth.get("auth_type", "none")
+        if auth_type not in ("none", "bearer", "apikey"):
+            raise ApiError(
+                "INVALID_FIELD_VALUE",
+                f"remote_auth.auth_type must be 'none', 'bearer', or 'apikey', got {auth_type!r}",
+            )
+        if auth_type == "bearer":
+            bearer_token = raw_auth.get("bearer_token")
+            if not bearer_token or not isinstance(bearer_token, str) or not bearer_token.strip():
+                raise ApiError(
+                    "MISSING_REQUIRED_FIELD",
+                    "remote_auth.bearer_token is required when auth_type is 'bearer'",
+                )
+        if auth_type == "apikey":
+            api_key = raw_auth.get("api_key")
+            api_key_header = raw_auth.get("api_key_header")
+            if not api_key or not isinstance(api_key, str) or not api_key.strip():
+                raise ApiError(
+                    "MISSING_REQUIRED_FIELD",
+                    "remote_auth.api_key is required when auth_type is 'apikey'",
+                )
+            if not api_key_header or not isinstance(api_key_header, str) or not api_key_header.strip():
+                raise ApiError(
+                    "MISSING_REQUIRED_FIELD",
+                    "remote_auth.api_key_header is required when auth_type is 'apikey'",
+                )
+        custom_headers = raw_auth.get("custom_headers")
+        if custom_headers is not None:
+            if not isinstance(custom_headers, dict):
+                raise ApiError(
+                    "INVALID_FIELD_VALUE",
+                    "remote_auth.custom_headers must be a JSON object",
+                )
+            for k, v in custom_headers.items():
+                if not isinstance(k, str) or not k.strip():
+                    raise ApiError(
+                        "INVALID_FIELD_VALUE",
+                        "remote_auth.custom_headers keys must be non-empty strings",
+                    )
+                if not isinstance(v, str) or not v.strip():
+                    raise ApiError(
+                        "INVALID_FIELD_VALUE",
+                        "remote_auth.custom_headers values must be non-empty strings",
+                    )
+        remote_auth_obj = MCPRemoteAuthRequest(
+            auth_type=auth_type,
+            bearer_token=raw_auth.get("bearer_token"),
+            api_key=raw_auth.get("api_key"),
+            api_key_header=raw_auth.get("api_key_header"),
+            custom_headers=custom_headers,
+        )
+
     # ── URL 安全检查 ──
     try:
         server_url = check_url(server_url)
@@ -462,15 +530,22 @@ async def scan_mcp(request: Request):
 
     timeout = float(_config.SCAN_TIMEOUT)
 
-    # ── request_meta ──
-    request_meta = {
+    # ── request_meta（脱敏：不写入 bearer_token / api_key / custom_headers 值）──
+    has_remote_auth = (
+        remote_auth_obj is not None and remote_auth_obj.auth_type != "none"
+    )
+    request_meta: dict[str, Any] = {
         "engines": [e.value for e in executable] + [er.engine for er in unavailable_results],
         "server_url": server_url,
         "target_mode": "remote",
         "async": True,
         "include_raw_results": include_raw_results,
         "requested_engines_explicit": requested_engines is not None,
+        "has_remote_auth": has_remote_auth,
+        "remote_auth_type": remote_auth_obj.auth_type if remote_auth_obj else "none",
     }
+    if remote_auth_obj and remote_auth_obj.custom_headers:
+        request_meta["custom_header_names"] = list(remote_auth_obj.custom_headers.keys())
 
     repo = _get_repo()
     task = await create_scan_task(repo, ScanType.MCP, request_meta)
@@ -484,6 +559,7 @@ async def scan_mcp(request: Request):
             parsed_engine_options,
             include_raw_results,
             timeout,
+            remote_auth_obj,
         )
     )
 
