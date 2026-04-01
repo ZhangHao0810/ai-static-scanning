@@ -263,7 +263,7 @@ curl -X POST "http://localhost:8080/v1/scans/skills" \
 
 备注：MCP 的远程地址不要求必须以 `/sse` 结尾。应以目标服务真实暴露的 remote 入口为准；如果对方服务实际入口就是 `/sse`，则应传完整的 `/sse` URL。
 
-当前限制：本版本 /v1/scans/mcp 还不支持在请求体里传 Bearer Token、API Key 或自定义鉴权 Header；因此更适合测试无需鉴权的公网 remote MCP。
+当前支持：本版本 `/v1/scans/mcp` 已支持通过 `remote_auth` 传入无交互远程鉴权信息，支持 `bearer`、`apikey`、`custom_headers`。
 
 ```bash
 curl -X POST "http://localhost:8080/v1/scans/mcp" \
@@ -273,8 +273,29 @@ curl -X POST "http://localhost:8080/v1/scans/mcp" \
     "target_mode": "remote",
     "server_url": "https://example.com/mcp",
     "engines": ["mcp_scanner", "nova"],
+    "remote_auth": {
+      "auth_type": "bearer",
+      "bearer_token": "your-mcp-token"
+    },
     "include_raw_results": false
   }'
+```
+
+如需 API Key 模式，可改为：
+
+```json
+{
+  "target_mode": "remote",
+  "server_url": "https://example.com/mcp",
+  "remote_auth": {
+    "auth_type": "apikey",
+    "api_key": "your-api-key",
+    "api_key_header": "X-API-Key",
+    "custom_headers": {
+      "X-Org-Id": "org-123"
+    }
+  }
+}
 ```
 
 成功响应示例：

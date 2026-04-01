@@ -1,4 +1,4 @@
-﻿# Phase 01：统一 API 基础能力
+# Phase 01：统一 API 基础能力
 
 ## 1. 阶段目标
 本阶段目标是为 `ai-scanner` 建立统一静态扫描 API 服务的基础能力，使其具备：
@@ -12,10 +12,10 @@
 - 面向远程 MCP 的基础鉴权接入能力
 
 ## 2. 当前状态
-当前状态：`in_progress`
+当前状态：`done`
 
 当前流程状态：
-`implementation`
+`reviewed`
 
 ## 3. 子阶段列表
 | 子阶段 | 名称 | 目标 | 状态 |
@@ -28,7 +28,7 @@
 | `1.6` | 鉴权、错误码与安全治理 | 补齐 API Key、错误码、ZIP/URL 安全 | `done` |
 | `1.7` | 测试与回归基线 | 建立契约测试、样本回归和验收基线 | `done` |
 | `1.8` | legacy 接口下线与移除 | 在 `/v1/*` 稳定后，退役并删除旧 `/api/*` 路径 | `done` |
-| `1.9` | MCP Remote 鉴权支持 | 暴露 `mcp-scanner` 的无交互远程鉴权能力 | `planned` |
+| `1.9` | MCP Remote 鉴权支持 | 暴露 `mcp-scanner` 的无交互远程鉴权能力 | `done` |
 
 ## 4. 输入文档
 建议先阅读：
@@ -45,7 +45,8 @@
 10. `docs/review/phase-01-1.8-Codex-复审意见.md`
 11. `docs/phases/phase-01-统一API基础能力/1.9-MCP-Remote-鉴权支持.md`
 12. `docs/plan/phase-01-1.9-Codex-实施计划.md`
-13. `docs/handoff/Codex-Claude-协作规约.md`
+13. `docs/review/phase-01-1.9-Codex-复审意见.md`
+14. `docs/handoff/Codex-Claude-协作规约.md`
 
 ## 5. 推荐推进顺序
 建议顺序：
@@ -66,16 +67,16 @@
 - 再收口服务治理和测试基线
 - 最后在新接口稳定、回归基线已具备后，先完成 legacy `/api/*` 下线与删除，再补齐 MCP Remote 的鉴权接入能力
 
-当前推荐立即推进的子阶段：`1.9 - MCP Remote 鉴权支持`
+当前推荐立即推进的子阶段：`无（Phase 1 已完成）`
 
 推荐原因：
-- `1.1-1.8` 已全部完成
-- 当前交付文档已经证明 API 服务可用，但 MCP 仍主要覆盖“无需鉴权的远程地址”
-- `1.9` 可以在不扩张到 Phase 2 的前提下，补齐更实用的远程 MCP 接入能力
+- `1.1-1.9` 已全部完成
+- `1.9` 已通过 Codex 复审
+- `Phase 1` 的完成判断条件已全部满足
 
 当前推荐流程：
-- Codex：维护 `1.9` 计划、审查要求和交付文档
-- Claude：按 `1.9` 正式实施计划推进，不扩张到 OAuth 编排或 Phase 2
+- Codex：关闭 `Phase 1` 文档状态，并启动 `Phase 2` 规划
+- Claude：在 `Phase 2` 正式实施计划输出前，不进入新一轮编码
 
 测试与回归基线说明：
 - 根目录 `testdata/prompts/*`、`testdata/skills/*`、`testdata/mcp/*` 已作为统一回归样本资产沉淀
@@ -93,7 +94,7 @@
 - legacy `/api/*` 已完成下线决策、迁移确认与代码移除
 - `/v1/scans/mcp` 已补齐无交互远程鉴权能力，且敏感信息不会落盘
 
-当前判定：除最后一项外，其余条件已满足；`Phase 1` 仍在 `1.9` 收尾中。
+当前判定：以上条件均已满足，`Phase 1` 已完成。
 
 ## 7. 完成后下一步
 本阶段完成后，进入：
