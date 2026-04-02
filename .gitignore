@@ -37,3 +37,29 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+
+# ── 离线包构建产物（不提交到 git）────────────────────────────────────────────
+deploy/linux_offline/build/
+deploy/linux_offline/dist/
+deploy/linux_offline/.cache/
+deploy/linux_offline/.work/
+
+# 打包产物
+*.tar.gz
+
+# wheelhouse 二进制依赖
+wheelhouse/
+
+# ai-scanner 运行期目录
+ai-scanner/data/
+ai-scanner/logs/
+ai-scanner/run/
+ai-scanner/.env
+
+# 构建中间文件
+freeze_raw.txt
+requirements.lock
+
+# 服务进程文件
+*.pid
+.installed
