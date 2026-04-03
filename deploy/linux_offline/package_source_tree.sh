@@ -23,11 +23,22 @@ cd "${PARENT_DIR}"
 tar \
   --exclude="${REPO_NAME}/.git" \
   --exclude="${REPO_NAME}/.venv" \
+  --exclude="${REPO_NAME}/.venv/*" \
   --exclude="${REPO_NAME}/venv" \
+  --exclude="${REPO_NAME}/venv/*" \
   --exclude="${REPO_NAME}/env" \
-  --exclude="${REPO_NAME}/**/__pycache__" \
-  --exclude="${REPO_NAME}/**/.pytest_cache" \
-  --exclude="${REPO_NAME}/**/*.pyc" \
+  --exclude="${REPO_NAME}/env/*" \
+  --exclude='*/.venv' \
+  --exclude='*/.venv/*' \
+  --exclude='*/venv' \
+  --exclude='*/venv/*' \
+  --exclude='*/env' \
+  --exclude='*/env/*' \
+  --exclude='*/__pycache__' \
+  --exclude='*/__pycache__/*' \
+  --exclude='*/.pytest_cache' \
+  --exclude='*/.pytest_cache/*' \
+  --exclude='*.pyc' \
   --exclude="${REPO_NAME}/deploy/linux_offline/build/work" \
   --exclude="${REPO_NAME}/deploy/linux_offline/dist" \
   --exclude="${REPO_NAME}/deploy/linux_offline/.cache" \
