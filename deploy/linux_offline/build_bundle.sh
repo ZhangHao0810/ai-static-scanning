@@ -27,6 +27,9 @@ die()  { echo -e "${RED}[error]${NC} $*" >&2; exit 1; }
 # Temporary fallback for the current release line. Keep this overridable so
 # future builds can pass a different version without editing the script again.
 : "${BUILD_PRETEND_VERSION:=2.0.4}"
+# Keep the shipped offline bundle lean by default. Optional anonymize assets
+# remain available for future use via an explicit opt-in.
+: "${BUILD_INCLUDE_ANONYMIZE_ASSETS:=0}"
 
 dist_env_suffix() {
     local dist_name="$1"
@@ -81,6 +84,16 @@ build_local_wheel() {
         --wheel-dir "${WHEELHOUSE_DIR}" \
         "${package_dir}" \
         || die "Local wheel build failed for ${dist_name}; please inspect the pip wheel output above"
+}
+
+prune_optional_runtime_assets() {
+    local cache_root="$1"
+
+    rm -rf "${cache_root}/huggingface/hub/models--Isotonic--deberta-v3-base_finetuned_ai4privacy_v2"
+    rm -rf "${cache_root}/nltk_data/corpora/stopwords"
+    rm -f  "${cache_root}/nltk_data/corpora/stopwords.zip"
+    rm -rf "${cache_root}/nltk_data/taggers/averaged_perceptron_tagger"
+    rm -f  "${cache_root}/nltk_data/taggers/averaged_perceptron_tagger.zip"
 }
 
 PIP_LOG_LEVEL="${BUILD_PIP_LOG_LEVEL:-normal}"
@@ -221,11 +234,15 @@ if [[ -d "${PRELOADED_RUNTIME_ASSETS_DIR}" ]] && find "${PRELOADED_RUNTIME_ASSET
     log "Copying preloaded runtime assets from ${PRELOADED_RUNTIME_ASSETS_DIR} ..."
     mkdir -p "${BUNDLE_DIR}/runtime/cache"
     rsync -a --exclude 'wheels/' "${PRELOADED_RUNTIME_ASSETS_DIR}/" "${BUNDLE_DIR}/runtime/cache/"
+    if [[ "${BUILD_INCLUDE_ANONYMIZE_ASSETS}" != "1" ]]; then
+        log "Pruning optional anonymize runtime assets from bundle cache ..."
+        prune_optional_runtime_assets "${BUNDLE_DIR}/runtime/cache"
+    fi
     PRELOADED_ASSETS_OFFLINE_VALIDATION=1
     ok "Preloaded runtime assets copied into bundle cache"
 fi
 
-if [[ -d "${PRELOADED_WHEELS_DIR}" ]] && find "${PRELOADED_WHEELS_DIR}" -mindepth 1 -name '*.whl' -print -quit >/dev/null 2>&1; then
+if [[ "${BUILD_INCLUDE_ANONYMIZE_ASSETS}" == "1" ]]     && [[ -d "${PRELOADED_WHEELS_DIR}" ]]     && find "${PRELOADED_WHEELS_DIR}" -mindepth 1 -name '*.whl' -print -quit >/dev/null 2>&1; then
     log "Copying preloaded runtime wheels from ${PRELOADED_WHEELS_DIR} ..."
     rsync -a "${PRELOADED_WHEELS_DIR}/" "${WHEELHOUSE_DIR}/"
     ok "Preloaded runtime wheels copied into wheelhouse"
@@ -235,6 +252,8 @@ if [[ -d "${PRELOADED_WHEELS_DIR}" ]] && find "${PRELOADED_WHEELS_DIR}" -mindept
         "${VENV_PIP}" install --no-index --find-links "${WHEELHOUSE_DIR}" "${SPACY_MODEL_PACKAGE}" "${PIP_LOG_ARGS[@]}"             || die "Failed to install the preloaded spaCy model wheel into the build venv"
         ok "Preloaded spaCy model wheel installed into the build venv"
     fi
+elif [[ "${BUILD_INCLUDE_ANONYMIZE_ASSETS}" != "1" ]]; then
+    log "Skipping optional anonymize wheels for the default shipped runtime profile"
 fi
 
 if [[ "${BUILD_SKIP_WARMUP:-0}" == "1" ]]; then
@@ -255,7 +274,18 @@ else
     fi
 
     warmup_status=0
-    "${INSTALL_VENV}/bin/python" "${SCRIPT_DIR}/warmup_runtime_assets.py"         --bundle-root "${BUNDLE_DIR}"         --app-root "${REPO_ROOT}"         || warmup_status=$?
+    warmup_args=(
+        --bundle-root "${BUNDLE_DIR}"
+        --app-root "${REPO_ROOT}"
+    )
+    if [[ "${BUILD_INCLUDE_ANONYMIZE_ASSETS}" == "1" ]]; then
+        log "Including optional anonymize runtime assets in warmup validation"
+        warmup_args+=(--include-anonymize)
+    else
+        log "Warmup profile = default shipped runtime (skip optional anonymize assets)"
+        warmup_args+=(--skip-anonymize)
+    fi
+    "${INSTALL_VENV}/bin/python" "${SCRIPT_DIR}/warmup_runtime_assets.py" "${warmup_args[@]}" || warmup_status=$?
 
     if [[ ${warmup_status} -ne 0 ]]; then
         if [[ "${BUILD_ALLOW_WARMUP_FAILURE:-0}" == "1" ]]; then

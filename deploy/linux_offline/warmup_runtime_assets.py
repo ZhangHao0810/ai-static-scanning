@@ -4,6 +4,9 @@
 This script is invoked by build_bundle.sh. It writes runtime caches into the
 bundle directory and validates that the scanners used by the shipped service can
 run without reaching out to the network.
+
+By default it validates the currently shipped Prompt API path only. Optional
+Anonymize assets remain available behind an explicit opt-in flag.
 """
 
 from __future__ import annotations
@@ -14,13 +17,27 @@ import sys
 import time
 import traceback
 
-REQUIRED_NLTK_CORPORA = [
-    "stopwords",
+CORE_NLTK_CORPORA = [
     "punkt",
     "punkt_tab",
-    "averaged_perceptron_tagger",
     "vader_lexicon",
 ]
+
+ANONYMIZE_NLTK_CORPORA = [
+    "stopwords",
+    "averaged_perceptron_tagger",
+]
+
+NLTK_RESOURCE_PATHS = {
+    "punkt": ["tokenizers/punkt", "tokenizers/punkt.zip"],
+    "punkt_tab": ["tokenizers/punkt_tab", "tokenizers/punkt_tab.zip"],
+    "vader_lexicon": ["sentiment/vader_lexicon.zip", "sentiment/vader_lexicon"],
+    "stopwords": ["corpora/stopwords", "corpora/stopwords.zip"],
+    "averaged_perceptron_tagger": [
+        "taggers/averaged_perceptron_tagger",
+        "taggers/averaged_perceptron_tagger.zip",
+    ],
+}
 
 
 def setup_cache_env(bundle_root: str) -> dict[str, str]:
@@ -51,8 +68,29 @@ def setup_app_path(app_root: str) -> None:
         sys.path.insert(0, ai_scanner)
 
 
-def warmup_nltk(nltk_dir: str) -> list[str]:
+def _nltk_offline_validation_enabled() -> bool:
+    return any(
+        os.environ.get(var) == "1"
+        for var in ("TRANSFORMERS_OFFLINE", "HF_HUB_OFFLINE", "HF_DATASETS_OFFLINE")
+    )
+
+
+def _nltk_resource_ready(nltk, corpus: str) -> bool:
+    for resource_path in NLTK_RESOURCE_PATHS.get(corpus, [corpus]):
+        try:
+            nltk.data.find(resource_path)
+            return True
+        except LookupError:
+            continue
+    return False
+
+
+def warmup_nltk(nltk_dir: str, *, include_anonymize: bool = False) -> list[str]:
     failures: list[str] = []
+    corpora = list(CORE_NLTK_CORPORA)
+    if include_anonymize:
+        corpora.extend(ANONYMIZE_NLTK_CORPORA)
+
     print("[warmup] Warming up NLTK corpora ...")
 
     try:
@@ -61,10 +99,26 @@ def warmup_nltk(nltk_dir: str) -> list[str]:
         print("  [nltk] nltk is not installed; skipping")
         return ["nltk import failed"]
 
-    for corpus in REQUIRED_NLTK_CORPORA:
+    offline_validation = _nltk_offline_validation_enabled()
+
+    for corpus in corpora:
         try:
-            nltk.download(corpus, download_dir=nltk_dir, quiet=True)
-            print(f"  [nltk] ready: {corpus}")
+            if _nltk_resource_ready(nltk, corpus):
+                print(f"  [nltk] ready: {corpus} (local cache)")
+                continue
+
+            if offline_validation:
+                print(f"  [nltk] missing in offline cache: {corpus}")
+                failures.append(f"nltk:{corpus}")
+                continue
+
+            downloaded = nltk.download(corpus, download_dir=nltk_dir, quiet=True)
+            if downloaded and _nltk_resource_ready(nltk, corpus):
+                print(f"  [nltk] ready: {corpus} (downloaded)")
+                continue
+
+            print(f"  [nltk] failed: {corpus}: resource still missing after download")
+            failures.append(f"nltk:{corpus}")
         except Exception as exc:
             print(f"  [nltk] failed: {corpus}: {exc}")
             failures.append(f"nltk:{corpus}")
@@ -203,7 +257,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--bundle-root", required=True, help="Bundle root directory")
     parser.add_argument("--app-root", required=True, help="Repository root directory")
     parser.add_argument("--skip-llm-guard", action="store_true", help="Skip llm_guard warmup")
-    parser.add_argument("--skip-anonymize", action="store_true", help="Skip Anonymize warmup")
+    parser.add_argument(
+        "--include-anonymize",
+        action="store_true",
+        help="Also validate optional Anonymize runtime assets",
+    )
+    parser.add_argument(
+        "--skip-anonymize",
+        action="store_true",
+        help="Deprecated compatibility flag; anonymize is skipped by default unless --include-anonymize is set",
+    )
     return parser.parse_args()
 
 
@@ -211,6 +274,7 @@ def main() -> int:
     args = parse_args()
     bundle_root = os.path.abspath(args.bundle_root)
     app_root = os.path.abspath(args.app_root)
+    include_anonymize = args.include_anonymize and not args.skip_anonymize
 
     print(f"[warmup] bundle_root = {bundle_root}")
     print(f"[warmup] app_root    = {app_root}")
@@ -225,7 +289,7 @@ def main() -> int:
     setup_app_path(app_root)
 
     failures: list[str] = []
-    failures.extend(warmup_nltk(env_map["NLTK_DATA"]))
+    failures.extend(warmup_nltk(env_map["NLTK_DATA"], include_anonymize=include_anonymize))
 
     if args.skip_llm_guard:
         print("[warmup] Skipping llm_guard scanners")
@@ -234,12 +298,12 @@ def main() -> int:
         failures.extend(warmup_llm_guard())
         print(f"  [llm_guard] elapsed={time.time() - start:.1f}s")
 
-    if args.skip_anonymize:
-        print("[warmup] Skipping Anonymize")
-    else:
+    if include_anonymize:
         start = time.time()
         failures.extend(warmup_anonymize())
         print(f"  [anonymize] elapsed={time.time() - start:.1f}s")
+    else:
+        print("[warmup] Skipping Anonymize (not part of the default shipped runtime profile)")
 
     warmup_transformers_cache()
     warmup_skill_scanner()
