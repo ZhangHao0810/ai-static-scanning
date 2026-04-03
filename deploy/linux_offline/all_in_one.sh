@@ -200,6 +200,7 @@ cmd_start() {
     # 禁止 transformers / HuggingFace 访问外网
     export TRANSFORMERS_OFFLINE=1
     export HF_DATASETS_OFFLINE=1
+    export HF_HUB_OFFLINE=1
 
     log "启动服务（host=${host} port=${port}）..."
     mkdir -p "${LOGS_DIR}"

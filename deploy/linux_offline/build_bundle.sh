@@ -24,6 +24,65 @@ ok()   { echo -e "${GREEN}[ok]${NC}   $*"; }
 warn() { echo -e "${YELLOW}[warn]${NC} $*"; }
 die()  { echo -e "${RED}[error]${NC} $*" >&2; exit 1; }
 
+# Temporary fallback for the current release line. Keep this overridable so
+# future builds can pass a different version without editing the script again.
+: "${BUILD_PRETEND_VERSION:=2.0.4}"
+
+dist_env_suffix() {
+    local dist_name="$1"
+    local suffix="${dist_name^^}"
+    suffix="${suffix//[^A-Z0-9]/_}"
+    printf '%s\n' "${suffix}"
+}
+
+resolve_build_version_override() {
+    local dist_name="$1"
+    local dist_var="SETUPTOOLS_SCM_PRETEND_VERSION_FOR_$(dist_env_suffix "${dist_name}")"
+
+    if [[ -n "${BUILD_PRETEND_VERSION:-}" ]]; then
+        printf '%s\n' "${BUILD_PRETEND_VERSION}"
+        return 0
+    fi
+    if [[ -n "${!dist_var:-}" ]]; then
+        printf '%s\n' "${!dist_var}"
+        return 0
+    fi
+    if [[ -n "${SETUPTOOLS_SCM_PRETEND_VERSION:-}" ]]; then
+        printf '%s\n' "${SETUPTOOLS_SCM_PRETEND_VERSION}"
+        return 0
+    fi
+    return 1
+}
+
+apply_build_version_override() {
+    local dist_name="$1"
+    local dist_var="SETUPTOOLS_SCM_PRETEND_VERSION_FOR_$(dist_env_suffix "${dist_name}")"
+    local version=""
+
+    if version="$(resolve_build_version_override "${dist_name}")"; then
+        export BUILD_PRETEND_VERSION="${version}"
+        export SETUPTOOLS_SCM_PRETEND_VERSION="${version}"
+        export "${dist_var}=${version}"
+        log "Version override active for ${dist_name}: ${version}"
+        log "Version env snapshot: BUILD_PRETEND_VERSION=${BUILD_PRETEND_VERSION}, SETUPTOOLS_SCM_PRETEND_VERSION=${SETUPTOOLS_SCM_PRETEND_VERSION}, ${dist_var}=${version}"
+    else
+        warn "No build version override detected for ${dist_name}; dynamic VCS versioning will read from git metadata"
+    fi
+}
+
+build_local_wheel() {
+    local dist_name="$1"
+    local package_dir="$2"
+
+    apply_build_version_override "${dist_name}"
+    log "Building local wheel for ${dist_name} ..."
+    "${VENV_PIP}" wheel \
+        --no-deps \
+        --wheel-dir "${WHEELHOUSE_DIR}" \
+        "${package_dir}" \
+        || die "Local wheel build failed for ${dist_name}; please inspect the pip wheel output above"
+}
+
 PIP_LOG_LEVEL="${BUILD_PIP_LOG_LEVEL:-normal}"
 case "${PIP_LOG_LEVEL}" in
     quiet)        PIP_LOG_ARGS=(--quiet) ;;
@@ -54,6 +113,11 @@ BUNDLE_NAME="ai-scanner-linux-offline"
 BUNDLE_DIR="${WORK_DIR}/${BUNDLE_NAME}"
 DATE_TAG="$(date +%Y%m%d)"
 TARBALL="${DIST_DIR}/${BUNDLE_NAME}-${DATE_TAG}.tar.gz"
+PRELOADED_RUNTIME_ASSETS_DIR="${BUILD_PRELOADED_RUNTIME_ASSETS_DIR:-${SCRIPT_DIR}/preloaded_runtime_assets}"
+PRELOADED_WHEELS_DIR="${PRELOADED_RUNTIME_ASSETS_DIR}/wheels"
+WHEELHOUSE_DIR="${BUNDLE_DIR}/runtime/wheelhouse"
+PRELOADED_ASSETS_OFFLINE_VALIDATION=0
+SPACY_MODEL_PACKAGE="${BUILD_SPACY_MODEL_PACKAGE:-en-core-web-sm}"
 
 log "REPO_ROOT  = ${REPO_ROOT}"
 log "BUILD_DIR  = ${BUILD_DIR}"
@@ -77,6 +141,7 @@ ok "submodule 检查通过"
 rm -rf "${WORK_DIR}"
 mkdir -p "${WORK_DIR}" "${DIST_DIR}"
 mkdir -p "${BUNDLE_DIR}/"{app,runtime/{python,wheelhouse,cache,bootstrap},config,data,logs,run,docs}
+mkdir -p "${WHEELHOUSE_DIR}"
 
 # ────────────────────────────────────────────────────────────────────────────
 # 5. 下载 python-build-standalone Python 3.11
@@ -134,6 +199,7 @@ log "安装 llm-guard（源码）..."
 "${VENV_PIP}" install -e "${REPO_ROOT}/llm-guard" "${PIP_LOG_ARGS[@]}"
 
 log "安装 skill-scanner（源码）..."
+apply_build_version_override "cisco-ai-skill-scanner"
 "${VENV_PIP}" install -e "${REPO_ROOT}/skill-scanner" "${PIP_LOG_ARGS[@]}"
 
 log "安装 mcp-scanner（源码）..."
@@ -151,38 +217,70 @@ ok "全量依赖安装完成"
 # ────────────────────────────────────────────────────────────────────────────
 # 8. 预热模型缓存（运行 warmup_runtime_assets.py）
 # ────────────────────────────────────────────────────────────────────────────
-log "运行 warmup_runtime_assets.py 预热模型缓存 ..."
-export HF_HOME="${BUNDLE_DIR}/runtime/cache/huggingface"
-export TRANSFORMERS_CACHE="${BUNDLE_DIR}/runtime/cache/huggingface/hub"
-export XDG_CACHE_HOME="${BUNDLE_DIR}/runtime/cache/xdg"
-export NLTK_DATA="${BUNDLE_DIR}/runtime/cache/nltk_data"
-mkdir -p "${HF_HOME}" "${TRANSFORMERS_CACHE}" "${XDG_CACHE_HOME}" "${NLTK_DATA}"
+if [[ -d "${PRELOADED_RUNTIME_ASSETS_DIR}" ]] && find "${PRELOADED_RUNTIME_ASSETS_DIR}" -mindepth 1 -print -quit >/dev/null 2>&1; then
+    log "Copying preloaded runtime assets from ${PRELOADED_RUNTIME_ASSETS_DIR} ..."
+    mkdir -p "${BUNDLE_DIR}/runtime/cache"
+    rsync -a --exclude 'wheels/' "${PRELOADED_RUNTIME_ASSETS_DIR}/" "${BUNDLE_DIR}/runtime/cache/"
+    PRELOADED_ASSETS_OFFLINE_VALIDATION=1
+    ok "Preloaded runtime assets copied into bundle cache"
+fi
 
-"${INSTALL_VENV}/bin/python" "${SCRIPT_DIR}/warmup_runtime_assets.py" \
-    --bundle-root "${BUNDLE_DIR}" \
-    --app-root "${REPO_ROOT}" \
-    || warn "warmup 执行失败，缓存可能不完整，建议检查后重试"
+if [[ -d "${PRELOADED_WHEELS_DIR}" ]] && find "${PRELOADED_WHEELS_DIR}" -mindepth 1 -name '*.whl' -print -quit >/dev/null 2>&1; then
+    log "Copying preloaded runtime wheels from ${PRELOADED_WHEELS_DIR} ..."
+    rsync -a "${PRELOADED_WHEELS_DIR}/" "${WHEELHOUSE_DIR}/"
+    ok "Preloaded runtime wheels copied into wheelhouse"
 
-ok "模型缓存预热完成（或已跳过）"
-# 重置环境变量避免后续影响
-unset HF_HOME TRANSFORMERS_CACHE XDG_CACHE_HOME NLTK_DATA
+    if ls "${WHEELHOUSE_DIR}"/en_core_web_sm-*.whl >/dev/null 2>&1; then
+        log "Installing preloaded spaCy model wheel into the build venv ..."
+        "${VENV_PIP}" install --no-index --find-links "${WHEELHOUSE_DIR}" "${SPACY_MODEL_PACKAGE}" "${PIP_LOG_ARGS[@]}"             || die "Failed to install the preloaded spaCy model wheel into the build venv"
+        ok "Preloaded spaCy model wheel installed into the build venv"
+    fi
+fi
 
-# ────────────────────────────────────────────────────────────────────────────
+if [[ "${BUILD_SKIP_WARMUP:-0}" == "1" ]]; then
+    warn "BUILD_SKIP_WARMUP=1; skipping warmup_runtime_assets.py for validation/debug builds"
+else
+    log "Running warmup_runtime_assets.py to prefetch runtime assets ..."
+    export HF_HOME="${BUNDLE_DIR}/runtime/cache/huggingface"
+    export TRANSFORMERS_CACHE="${BUNDLE_DIR}/runtime/cache/huggingface/hub"
+    export XDG_CACHE_HOME="${BUNDLE_DIR}/runtime/cache/xdg"
+    export NLTK_DATA="${BUNDLE_DIR}/runtime/cache/nltk_data"
+    mkdir -p "${HF_HOME}" "${TRANSFORMERS_CACHE}" "${XDG_CACHE_HOME}" "${NLTK_DATA}"
+
+    if [[ "${PRELOADED_ASSETS_OFFLINE_VALIDATION}" == "1" ]]; then
+        log "Validating the preloaded runtime assets in offline mode ..."
+        export TRANSFORMERS_OFFLINE=1
+        export HF_DATASETS_OFFLINE=1
+        export HF_HUB_OFFLINE=1
+    fi
+
+    warmup_status=0
+    "${INSTALL_VENV}/bin/python" "${SCRIPT_DIR}/warmup_runtime_assets.py"         --bundle-root "${BUNDLE_DIR}"         --app-root "${REPO_ROOT}"         || warmup_status=$?
+
+    if [[ ${warmup_status} -ne 0 ]]; then
+        if [[ "${BUILD_ALLOW_WARMUP_FAILURE:-0}" == "1" ]]; then
+            warn "warmup_runtime_assets.py failed but BUILD_ALLOW_WARMUP_FAILURE=1 is set; runtime cache may be incomplete"
+        else
+            die "warmup_runtime_assets.py failed; offline runtime assets are incomplete"
+        fi
+    fi
+
+    ok "Runtime asset warmup completed (or was skipped)"
+    # Reset cache-related environment variables so later steps stay clean
+    unset HF_HOME TRANSFORMERS_CACHE XDG_CACHE_HOME NLTK_DATA
+    unset TRANSFORMERS_OFFLINE HF_DATASETS_OFFLINE HF_HUB_OFFLINE
+fi
+
 # 9. 为本地源码包构建 wheel，写入 wheelhouse
 #    llm-guard / skill-scanner / mcp-scanner 以 editable 方式安装在 venv 中，
 #    pip download 无法从 PyPI 拉取它们的本地定制版本，必须在此显式 build wheel。
 # ────────────────────────────────────────────────────────────────────────────
-WHEELHOUSE_DIR="${BUNDLE_DIR}/runtime/wheelhouse"
 mkdir -p "${WHEELHOUSE_DIR}"
 
 log "构建本地源码包 wheel（llm-guard / skill-scanner / mcp-scanner）..."
-"${VENV_PIP}" wheel \
-    --no-deps \
-    --wheel-dir "${WHEELHOUSE_DIR}" \
-    "${REPO_ROOT}/llm-guard" \
-    "${REPO_ROOT}/skill-scanner" \
-    "${REPO_ROOT}/mcp-scanner" \
-    || die "本地源码包 wheel 构建失败，请检查上方 pip wheel 输出"
+build_local_wheel "llm-guard" "${REPO_ROOT}/llm-guard"
+build_local_wheel "cisco-ai-skill-scanner" "${REPO_ROOT}/skill-scanner"
+build_local_wheel "cisco-ai-mcp-scanner" "${REPO_ROOT}/mcp-scanner"
 ok "本地源码包 wheel 已写入 wheelhouse"
 
 # ────────────────────────────────────────────────────────────────────────────
@@ -203,26 +301,37 @@ import subprocess, sys
 raw = open(sys.argv[1]).read()
 lines = raw.strip().splitlines()
 clean = []
+local_version_pkgs = [
+    'llm-guard',
+    'cisco-ai-skill-scanner',
+    'cisco-ai-mcp-scanner',
+    'en-core-web-sm',
+]
+replaced_prefixes = {pkg.lower() for pkg in local_version_pkgs}
 for line in lines:
-    if line.startswith('-e ') or line.startswith('--editable') or not line.strip() or line.startswith('#'):
+    stripped = line.strip()
+    if line.startswith('-e ') or line.startswith('--editable') or not stripped or line.startswith('#'):
         continue
+
+    normalized = stripped.lower()
+    if any(normalized.startswith(f'{pkg} @') or normalized.startswith(f'{pkg}==') for pkg in replaced_prefixes):
+        continue
+
     clean.append(line)
 
-# 把本地 editable 包通过 pip show 补回来（wheel 已由 pip wheel 构建）
-editable_pkgs = ['llm-guard', 'cisco-ai-skill-scanner', 'cisco-ai-mcp-scanner']
 result = subprocess.run(
-    [sys.argv[2], 'show'] + editable_pkgs,
+    [sys.argv[2], 'show'] + local_version_pkgs,
     capture_output=True, text=True
 )
 current_block = []
 for raw_line in (result.stdout + '\n\n').splitlines():
     if raw_line.strip() == '' and current_block:
         name = version = None
-        for bl in current_block:
-            if bl.startswith('Name:'):
-                name = bl.split(':', 1)[1].strip()
-            if bl.startswith('Version:'):
-                version = bl.split(':', 1)[1].strip()
+        for block_line in current_block:
+            if block_line.startswith('Name:'):
+                name = block_line.split(':', 1)[1].strip()
+            if block_line.startswith('Version:'):
+                version = block_line.split(':', 1)[1].strip()
         if name and version:
             clean.append(f'{name}=={version}')
         current_block = []
@@ -230,7 +339,7 @@ for raw_line in (result.stdout + '\n\n').splitlines():
         current_block.append(raw_line)
 
 open(sys.argv[3], 'w').write('\n'.join(clean) + '\n')
-print(f"[lock] 写入 {len(clean)} 条依赖到 {sys.argv[3]}")
+print(f"[lock] Wrote {len(clean)} dependency lines to {sys.argv[3]}")
 PYEOF
 
 ok "requirements.lock 已生成：${LOCK_FILE}"
@@ -241,7 +350,7 @@ ok "requirements.lock 已生成：${LOCK_FILE}"
 #     避免 pip download 用 PyPI 上的版本覆盖本地定制版 wheel。
 # ────────────────────────────────────────────────────────────────────────────
 # 生成"仅第三方"下载清单：过滤掉已有本地 wheel 的包
-LOCAL_PKGS_RE='^(llm-guard|cisco-ai-skill-scanner|cisco-ai-mcp-scanner)=='
+LOCAL_PKGS_RE='^(llm-guard|cisco-ai-skill-scanner|cisco-ai-mcp-scanner|en-core-web-sm)=='
 grep -vE "${LOCAL_PKGS_RE}" "${LOCK_FILE}" > "${BUILD_DIR}/requirements-download.lock"
 
 log "下载第三方依赖（第一轮：manylinux2014_x86_64 binary wheel）..."

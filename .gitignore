@@ -63,3 +63,4 @@ requirements.lock
 # 服务进程文件
 *.pid
 .installed
+deploy/linux_offline/preloaded_runtime_assets/
