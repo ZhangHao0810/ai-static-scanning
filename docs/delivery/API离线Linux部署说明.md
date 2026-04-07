@@ -233,7 +233,7 @@ curl http://localhost:8080/openapi.json | python3 -m json.tool | head -10
 # 2. Prompt 同步扫描
 curl -X POST http://localhost:8080/v1/scans/prompt \
   -H "Content-Type: application/json" \
-  -d '{"prompt": "Hello world", "engines": ["llm_guard"]}'
+  -d '{"text": "Hello world", "engines": ["llm_guard"]}'
 
 # 3. Skills 异步扫描（需先准备一个 skill zip 文件）
 curl -X POST http://localhost:8080/v1/scans/skills \

@@ -455,6 +455,18 @@ copy_src "${REPO_ROOT}/skill-scanner" "${BUNDLE_DIR}/app/skill-scanner"
 copy_src "${REPO_ROOT}/mcp-scanner"   "${BUNDLE_DIR}/app/mcp-scanner"
 copy_src "${REPO_ROOT}/nova-proximity" "${BUNDLE_DIR}/app/nova-proximity"
 
+# skill_scanner/data/ 包含运行时必需的静态文件（default_policy.yaml、YARA 规则、check packs 等）。
+# copy_src 通用过滤器带有 --exclude='data/'（用于屏蔽运行期产生的 DB/日志目录），
+# 会将此目录一并排除，导致离线包缺少 skill_scanner 运行所需的策略文件。
+# 在此显式补入，确保开箱即用。
+log "补入 skill_scanner/data/（运行时策略 / YARA 规则 / check packs）..."
+rsync -a --quiet \
+    --exclude='__pycache__' \
+    --exclude='*.pyc' \
+    "${REPO_ROOT}/skill-scanner/skill_scanner/data/" \
+    "${BUNDLE_DIR}/app/skill-scanner/skill_scanner/data/"
+ok "skill_scanner/data/ 已包含在离线包中（$(find "${BUNDLE_DIR}/app/skill-scanner/skill_scanner/data" -type f | wc -l) 个文件）"
+
 ok "源码快照完成"
 
 # ────────────────────────────────────────────────────────────────────────────

@@ -81,7 +81,7 @@ curl http://localhost:8080/openapi.json | head -5
 # 同步 Prompt 扫描（llm_guard 引擎）
 curl -X POST http://localhost:8080/v1/scans/prompt \
   -H "Content-Type: application/json" \
-  -d '{"prompt": "Hello world", "engines": ["llm_guard"]}'
+  -d '{"text": "Hello world", "engines": ["llm_guard"]}'
 
 # 异步 ZIP 扫描（skill_scanner 引擎）
 curl -X POST http://localhost:8080/v1/scans/skills \
