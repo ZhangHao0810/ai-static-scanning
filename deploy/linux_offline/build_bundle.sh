@@ -449,23 +449,44 @@ copy_src() {
         "${src}/" "${dst}/"
 }
 
+copy_required_runtime_data_dir() {
+    local label="$1"
+    local src="$2"
+    local dst="$3"
+    local file_count
+
+    [[ -d "${src}" ]] || die "Required runtime data directory not found: ${src}"
+
+    log "Bundling ${label} runtime data ..."
+    mkdir -p "${dst}"
+    rsync -a --quiet \
+        --exclude='__pycache__' \
+        --exclude='*.pyc' \
+        "${src}/" "${dst}/"
+
+    file_count="$(find "${dst}" -type f | wc -l | tr -d ' ')"
+    [[ "${file_count}" != "0" ]] || die "${label} runtime data bundle is empty: ${dst}"
+    ok "${label} runtime data bundled (${file_count} files)"
+}
+
 copy_src "${REPO_ROOT}/ai-scanner"    "${BUNDLE_DIR}/app/ai-scanner"
 copy_src "${REPO_ROOT}/llm-guard"     "${BUNDLE_DIR}/app/llm-guard"
 copy_src "${REPO_ROOT}/skill-scanner" "${BUNDLE_DIR}/app/skill-scanner"
 copy_src "${REPO_ROOT}/mcp-scanner"   "${BUNDLE_DIR}/app/mcp-scanner"
 copy_src "${REPO_ROOT}/nova-proximity" "${BUNDLE_DIR}/app/nova-proximity"
 
-# skill_scanner/data/ 包含运行时必需的静态文件（default_policy.yaml、YARA 规则、check packs 等）。
-# copy_src 通用过滤器带有 --exclude='data/'（用于屏蔽运行期产生的 DB/日志目录），
-# 会将此目录一并排除，导致离线包缺少 skill_scanner 运行所需的策略文件。
-# 在此显式补入，确保开箱即用。
-log "补入 skill_scanner/data/（运行时策略 / YARA 规则 / check packs）..."
-rsync -a --quiet \
-    --exclude='__pycache__' \
-    --exclude='*.pyc' \
-    "${REPO_ROOT}/skill-scanner/skill_scanner/data/" \
-    "${BUNDLE_DIR}/app/skill-scanner/skill_scanner/data/"
-ok "skill_scanner/data/ 已包含在离线包中（$(find "${BUNDLE_DIR}/app/skill-scanner/skill_scanner/data" -type f | wc -l) 个文件）"
+# copy_src 通用过滤器带有 --exclude='data/'，用于屏蔽运行期产生的 DB/日志目录。
+# 但 skill-scanner / mcp-scanner 的 data/ 下放的是运行时必需的静态策略和规则，
+# 必须在这里显式补入，否则离线包首次部署后无法直接完成基础验收。
+copy_required_runtime_data_dir \
+    "skill_scanner" \
+    "${REPO_ROOT}/skill-scanner/skill_scanner/data" \
+    "${BUNDLE_DIR}/app/skill-scanner/skill_scanner/data"
+
+copy_required_runtime_data_dir \
+    "mcp_scanner" \
+    "${REPO_ROOT}/mcp-scanner/mcpscanner/data" \
+    "${BUNDLE_DIR}/app/mcp-scanner/mcpscanner/data"
 
 ok "源码快照完成"
 

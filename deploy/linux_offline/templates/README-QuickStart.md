@@ -78,6 +78,7 @@ vi config/service.env
 # 检查服务是否存活
 curl http://localhost:8080/openapi.json | head -5
 
+# Prompt 请求体字段以 /openapi.json 为准，当前使用 `text`，不是 `prompt`
 # 同步 Prompt 扫描（llm_guard 引擎）
 curl -X POST http://localhost:8080/v1/scans/prompt \
   -H "Content-Type: application/json" \

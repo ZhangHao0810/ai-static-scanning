@@ -230,6 +230,7 @@ logs/server.stderr.log   # 错误与异常日志
 # 1. OpenAPI 文档
 curl http://localhost:8080/openapi.json | python3 -m json.tool | head -10
 
+# 2. Prompt 请求体字段以 /openapi.json 为准，当前使用 `text`，不是 `prompt`
 # 2. Prompt 同步扫描
 curl -X POST http://localhost:8080/v1/scans/prompt \
   -H "Content-Type: application/json" \
