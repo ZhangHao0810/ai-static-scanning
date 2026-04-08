@@ -62,11 +62,18 @@ bash deploy/linux_offline/build_bundle.sh
 deploy/linux_offline/dist/ai-scanner-linux-offline-YYYYMMDD.tar.gz
 ```
 
+构建日志默认落盘到：
+
+```
+deploy/linux_offline/logs/build_bundle-YYYYMMDD-HHMMSS.log
+```
+
 > **注意**：
 > - 构建过程会从 GitHub 下载 Python 3.11 运行时（约 30MB）
 > - 会下载全量运行依赖；当前默认使用 CPU-only torch profile，避免把整套 CUDA wheel 带进交付包
 > - 会下载 llm_guard 模型（约 500MB~1GB）
 > - 如构建机受限，可参考附录"构建机网络受限处理"
+> - 如 SSH 会话中断，可重新登录后通过 `tail -f deploy/linux_offline/logs/build_bundle-*.log` 继续追踪
 
 ---
 

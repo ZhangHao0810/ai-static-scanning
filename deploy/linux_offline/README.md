@@ -16,6 +16,7 @@ deploy/linux_offline/
 ├─ all_in_one.sh                 ← 目标机唯一入口：install / start / stop / …
 ├─ warmup_runtime_assets.py      ← 构建阶段：预热 llm_guard / skill_scanner 缓存
 ├─ self_test.py                  ← 目标机自测：openapi + prompt + skills
+├─ logs/                         ← 构建日志目录（gitignore，不提交）
 ├─ templates/
 │  ├─ service.env.example        ← 配置模板（不含真实 key）
 │  └─ README-QuickStart.md       ← 随离线包附带的运维快速指引
@@ -35,6 +36,7 @@ deploy/linux_offline/
 
 **输出**：
 - `deploy/linux_offline/dist/ai-scanner-linux-offline-YYYYMMDD.tar.gz`
+- `deploy/linux_offline/logs/build_bundle-YYYYMMDD-HHMMSS.log`
 
 **执行步骤**：
 1. 验证平台（Linux x86_64）
@@ -50,6 +52,15 @@ deploy/linux_offline/
 ```bash
 cd <repo-root>
 bash deploy/linux_offline/build_bundle.sh
+```
+
+**日志说明**：
+- 构建日志默认同时输出到终端与文件
+- 默认日志路径：`deploy/linux_offline/logs/build_bundle-YYYYMMDD-HHMMSS.log`
+- 如 SSH 会话中断，可重新登录后继续追踪最新日志
+
+```bash
+tail -f deploy/linux_offline/logs/build_bundle-*.log
 ```
 
 ---

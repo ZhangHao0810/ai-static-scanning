@@ -111,7 +111,6 @@ case "${PIP_LOG_LEVEL}" in
         die "BUILD_PIP_LOG_LEVEL only supports quiet / normal / verbose / very-verbose, got: ${PIP_LOG_LEVEL}"
         ;;
 esac
-log "pip log level = ${PIP_LOG_LEVEL}"
 
 GPU_LOCK_PATTERN='^(nvidia-|cuda-|triton==)'
 GPU_WHEEL_PATTERN='^(nvidia|cuda|triton)[-_]'
@@ -141,9 +140,21 @@ PRELOADED_ASSETS_OFFLINE_VALIDATION=0
 SPACY_MODEL_PACKAGE="${BUILD_SPACY_MODEL_PACKAGE:-en-core-web-sm}"
 TORCH_CONSTRAINT_TEMPLATE="${SCRIPT_DIR}/constraints-torch-cpu.txt"
 TORCH_CONSTRAINT_FILE="${BUILD_DIR}/constraints-torch-cpu.lock"
+BUILD_LOG_DIR="${BUILD_LOG_DIR:-${SCRIPT_DIR}/logs}"
+BUILD_LOG_TS="$(date +%Y%m%d-%H%M%S)"
+BUILD_LOG_FILE="${BUILD_LOG_FILE:-${BUILD_LOG_DIR}/build_bundle-${BUILD_LOG_TS}.log}"
+BUILD_ENABLE_FILE_LOG="${BUILD_ENABLE_FILE_LOG:-1}"
 
 PIP_RESOLVE_ARGS=()
 
+mkdir -p "${BUILD_LOG_DIR}"
+if [[ "${BUILD_ENABLE_FILE_LOG}" == "1" ]]; then
+    touch "${BUILD_LOG_FILE}" || die "无法创建构建日志文件：${BUILD_LOG_FILE}"
+    exec > >(tee -a "${BUILD_LOG_FILE}") 2>&1
+fi
+
+log "构建日志文件 = ${BUILD_LOG_FILE}"
+log "pip log level = ${PIP_LOG_LEVEL}"
 log "REPO_ROOT  = ${REPO_ROOT}"
 log "BUILD_DIR  = ${BUILD_DIR}"
 log "BUNDLE_DIR = ${BUNDLE_DIR}"
@@ -611,6 +622,7 @@ cd "${WORK_DIR}"
 tar czf "${TARBALL}" "${BUNDLE_NAME}/"
 TARBALL_SIZE="$(du -sh "${TARBALL}" | cut -f1)"
 ok "打包完成：${TARBALL}（${TARBALL_SIZE}）"
+ok "构建日志：${BUILD_LOG_FILE}"
 
 # ────────────────────────────────────────────────────────────────────────────
 # 14. 完成提示
@@ -622,6 +634,7 @@ echo -e "${GREEN}═════════════════════
 echo ""
 echo "  产物路径：${TARBALL}"
 echo "  包体大小：${TARBALL_SIZE}"
+echo "  构建日志：${BUILD_LOG_FILE}"
 echo ""
 echo "  内网部署步骤："
 echo "    1. 将 tar.gz 拷贝到目标机"

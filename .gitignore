@@ -42,6 +42,7 @@ Thumbs.db
 # ── 离线包构建产物（不提交到 git）────────────────────────────────────────────
 deploy/linux_offline/build/
 deploy/linux_offline/dist/
+deploy/linux_offline/logs/
 deploy/linux_offline/.cache/
 deploy/linux_offline/.work/
 
