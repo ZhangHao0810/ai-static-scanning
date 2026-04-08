@@ -37,6 +37,7 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+.codex
 
 # ── 离线包构建产物（不提交到 git）────────────────────────────────────────────
 deploy/linux_offline/build/

@@ -64,7 +64,7 @@ deploy/linux_offline/dist/ai-scanner-linux-offline-YYYYMMDD.tar.gz
 
 > **注意**：
 > - 构建过程会从 GitHub 下载 Python 3.11 运行时（约 30MB）
-> - 会从 PyPI 下载全量依赖（含 torch，约 2~3GB）
+> - 会下载全量运行依赖；当前默认使用 CPU-only torch profile，避免把整套 CUDA wheel 带进交付包
 > - 会下载 llm_guard 模型（约 500MB~1GB）
 > - 如构建机受限，可参考附录"构建机网络受限处理"
 

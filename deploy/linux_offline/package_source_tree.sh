@@ -22,6 +22,7 @@ cd "${PARENT_DIR}"
 
 tar \
   --exclude="${REPO_NAME}/.git" \
+  --exclude="${REPO_NAME}/.codex" \
   --exclude="${REPO_NAME}/.venv" \
   --exclude="${REPO_NAME}/.venv/*" \
   --exclude="${REPO_NAME}/venv" \

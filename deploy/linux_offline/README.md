@@ -12,6 +12,7 @@
 deploy/linux_offline/
 ├─ README.md                     ← 本文件：职责总览
 ├─ build_bundle.sh               ← 外网 Linux 构建机：打离线包 tar.gz
+├─ constraints-torch-cpu.txt     ← build_bundle.sh 渲染的 CPU-only torch 约束模板
 ├─ all_in_one.sh                 ← 目标机唯一入口：install / start / stop / …
 ├─ warmup_runtime_assets.py      ← 构建阶段：预热 llm_guard / skill_scanner 缓存
 ├─ self_test.py                  ← 目标机自测：openapi + prompt + skills
@@ -39,10 +40,11 @@ deploy/linux_offline/
 1. 验证平台（Linux x86_64）
 2. 下载 python-build-standalone Python 3.11 运行时
 3. 创建临时安装 venv，安装全量依赖
-4. 运行 `warmup_runtime_assets.py` 预热缓存
-5. 导出 `requirements.lock`，生成离线 `wheelhouse/`
-6. 组装 bundle 目录（app/ + runtime/ + config/ + manifest.json）
-7. 压缩为 tar.gz
+4. 对 `torch` 默认施加 CPU-only 约束，避免解析整套 CUDA wheel
+5. 运行 `warmup_runtime_assets.py` 预热缓存
+6. 导出 `requirements.lock`，生成离线 `wheelhouse/`
+7. 组装 bundle 目录（app/ + runtime/ + config/ + manifest.json）
+8. 压缩为 tar.gz
 
 **执行方式**：
 ```bash
@@ -152,7 +154,7 @@ ai-scanner-linux-offline/
 ## 风险提示
 
 1. **nova-hunting 包**：若不在 PyPI，build_bundle.sh 会自动从 nova-proximity/ 源码构建 wheel。
-2. **torch 体积**：离线包含完整 torch（约 2GB），tar.gz 体积较大，属预期内。
+2. **torch profile**：当前默认按 CPU-only wheel 构建，以避免把整套 CUDA wheel 带入交付包；如未来确需恢复默认解析，可显式设置 `BUILD_TORCH_PROFILE=default`。
 3. **yara-python vs yara-x**：两个不同包，均已包含在依赖收集中。
 4. **构建机平台**：建议与目标机同发行版、同 glibc 版本，以确保 wheel 兼容。
 5. **python-build-standalone 下载**：需访问 GitHub releases，构建机需有外网。

@@ -1,0 +1,6 @@
+# CPU-only torch constraints for the offline Linux bundle build.
+#
+# build_bundle.sh renders this template into build/ and replaces the placeholder
+# below with BUILD_TORCH_VERSION, so the shipped profile avoids CUDA wheels by
+# default while still allowing an explicit override when needed.
+torch==__TORCH_CPU_VERSION__+cpu

@@ -30,6 +30,11 @@ die()  { echo -e "${RED}[error]${NC} $*" >&2; exit 1; }
 # Keep the shipped offline bundle lean by default. Optional anonymize assets
 # remain available for future use via an explicit opt-in.
 : "${BUILD_INCLUDE_ANONYMIZE_ASSETS:=0}"
+# Default to the CPU-only torch wheel so the offline bundle does not pull in
+# the full CUDA dependency set unless a future build explicitly opts out.
+: "${BUILD_TORCH_PROFILE:=cpu}"
+: "${BUILD_TORCH_VERSION:=2.11.0}"
+: "${BUILD_TORCH_CPU_INDEX_URL:=https://download.pytorch.org/whl/cpu}"
 
 dist_env_suffix() {
     local dist_name="$1"
@@ -108,6 +113,9 @@ case "${PIP_LOG_LEVEL}" in
 esac
 log "pip log level = ${PIP_LOG_LEVEL}"
 
+GPU_LOCK_PATTERN='^(nvidia-|cuda-|triton==)'
+GPU_WHEEL_PATTERN='^(nvidia|cuda|triton)[-_]'
+
 # ────────────────────────────────────────────────────────────────────────────
 # 1. 平台检查
 # ────────────────────────────────────────────────────────────────────────────
@@ -131,11 +139,55 @@ PRELOADED_WHEELS_DIR="${PRELOADED_RUNTIME_ASSETS_DIR}/wheels"
 WHEELHOUSE_DIR="${BUNDLE_DIR}/runtime/wheelhouse"
 PRELOADED_ASSETS_OFFLINE_VALIDATION=0
 SPACY_MODEL_PACKAGE="${BUILD_SPACY_MODEL_PACKAGE:-en-core-web-sm}"
+TORCH_CONSTRAINT_TEMPLATE="${SCRIPT_DIR}/constraints-torch-cpu.txt"
+TORCH_CONSTRAINT_FILE="${BUILD_DIR}/constraints-torch-cpu.lock"
+
+PIP_RESOLVE_ARGS=()
 
 log "REPO_ROOT  = ${REPO_ROOT}"
 log "BUILD_DIR  = ${BUILD_DIR}"
 log "BUNDLE_DIR = ${BUNDLE_DIR}"
 log "TARBALL    = ${TARBALL}"
+
+case "${BUILD_TORCH_PROFILE}" in
+    cpu)
+        [[ -f "${TORCH_CONSTRAINT_TEMPLATE}" ]] || die "Torch CPU constraint template missing: ${TORCH_CONSTRAINT_TEMPLATE}"
+        mkdir -p "${BUILD_DIR}"
+        sed "s/__TORCH_CPU_VERSION__/${BUILD_TORCH_VERSION}/g" \
+            "${TORCH_CONSTRAINT_TEMPLATE}" > "${TORCH_CONSTRAINT_FILE}"
+        PIP_RESOLVE_ARGS+=(--constraint "${TORCH_CONSTRAINT_FILE}" --extra-index-url "${BUILD_TORCH_CPU_INDEX_URL}")
+        log "torch profile = cpu-only (${BUILD_TORCH_VERSION}+cpu)"
+        log "torch cpu index = ${BUILD_TORCH_CPU_INDEX_URL}"
+        ;;
+    default)
+        warn "torch profile = default (CUDA-capable wheels may be resolved)"
+        ;;
+    *)
+        die "BUILD_TORCH_PROFILE only supports cpu / default, got: ${BUILD_TORCH_PROFILE}"
+        ;;
+esac
+
+check_lock_for_gpu_packages() {
+    local lock_file="$1"
+    local hits
+
+    hits="$(grep -E "${GPU_LOCK_PATTERN}" "${lock_file}" || true)"
+    if [[ -n "${hits}" ]]; then
+        echo "${hits}"
+        die "GPU packages leaked into ${lock_file}. The default shipped profile must remain CPU-only."
+    fi
+}
+
+check_wheelhouse_for_gpu_packages() {
+    local wheelhouse_dir="$1"
+    local hits
+
+    hits="$(find "${wheelhouse_dir}" -maxdepth 1 -type f -printf '%f\n' | grep -Ei "${GPU_WHEEL_PATTERN}" || true)"
+    if [[ -n "${hits}" ]]; then
+        echo "${hits}"
+        die "GPU wheel artifacts leaked into ${wheelhouse_dir}. The default shipped profile must remain CPU-only."
+    fi
+}
 
 # ────────────────────────────────────────────────────────────────────────────
 # 3. 检查 submodule 是否已初始化
@@ -191,37 +243,37 @@ INSTALL_VENV="${BUILD_DIR}/venv-install"
 log "创建安装 venv：${INSTALL_VENV}"
 "${BUNDLE_PYTHON}" -m venv "${INSTALL_VENV}"
 VENV_PIP="${INSTALL_VENV}/bin/pip"
-"${VENV_PIP}" install --upgrade pip setuptools wheel "${PIP_LOG_ARGS[@]}"
+"${VENV_PIP}" install --upgrade pip setuptools wheel "${PIP_LOG_ARGS[@]}" "${PIP_RESOLVE_ARGS[@]}"
 
 # ────────────────────────────────────────────────────────────────────────────
 # 7. 安装全量依赖
 # ────────────────────────────────────────────────────────────────────────────
 log "安装 ai-scanner/requirements.txt ..."
-"${VENV_PIP}" install -r "${REPO_ROOT}/ai-scanner/requirements.txt" "${PIP_LOG_ARGS[@]}"
+"${VENV_PIP}" install -r "${REPO_ROOT}/ai-scanner/requirements.txt" "${PIP_LOG_ARGS[@]}" "${PIP_RESOLVE_ARGS[@]}"
 
 log "安装 nova-proximity/requirements.txt ..."
 # nova-hunting 可能不在 PyPI，若失败则尝试从本地源码安装
-if ! "${VENV_PIP}" install -r "${REPO_ROOT}/nova-proximity/requirements.txt" "${PIP_LOG_ARGS[@]}"; then
+if ! "${VENV_PIP}" install -r "${REPO_ROOT}/nova-proximity/requirements.txt" "${PIP_LOG_ARGS[@]}" "${PIP_RESOLVE_ARGS[@]}"; then
     warn "nova-proximity/requirements.txt 部分包安装失败，尝试单独处理 nova-hunting ..."
     # 跳过 nova-hunting，先安装其余依赖
     grep -v 'nova-hunting' "${REPO_ROOT}/nova-proximity/requirements.txt" \
-        | "${VENV_PIP}" install -r /dev/stdin "${PIP_LOG_ARGS[@]}" || true
+        | "${VENV_PIP}" install -r /dev/stdin "${PIP_LOG_ARGS[@]}" "${PIP_RESOLVE_ARGS[@]}" || true
 fi
 
 log "安装 llm-guard（源码）..."
-"${VENV_PIP}" install -e "${REPO_ROOT}/llm-guard" "${PIP_LOG_ARGS[@]}"
+"${VENV_PIP}" install -e "${REPO_ROOT}/llm-guard" "${PIP_LOG_ARGS[@]}" "${PIP_RESOLVE_ARGS[@]}"
 
 log "安装 skill-scanner（源码）..."
 apply_build_version_override "cisco-ai-skill-scanner"
-"${VENV_PIP}" install -e "${REPO_ROOT}/skill-scanner" "${PIP_LOG_ARGS[@]}"
+"${VENV_PIP}" install -e "${REPO_ROOT}/skill-scanner" "${PIP_LOG_ARGS[@]}" "${PIP_RESOLVE_ARGS[@]}"
 
 log "安装 mcp-scanner（源码）..."
-"${VENV_PIP}" install -e "${REPO_ROOT}/mcp-scanner" "${PIP_LOG_ARGS[@]}"
+"${VENV_PIP}" install -e "${REPO_ROOT}/mcp-scanner" "${PIP_LOG_ARGS[@]}" "${PIP_RESOLVE_ARGS[@]}"
 
 # 安装 nova-proximity 作为本地包（捕获 nova-hunting 等本地依赖）
 log "安装 nova-proximity（源码，忽略 nova-hunting）..."
 if [[ -f "${REPO_ROOT}/nova-proximity/setup.py" ]] || [[ -f "${REPO_ROOT}/nova-proximity/pyproject.toml" ]]; then
-    "${VENV_PIP}" install -e "${REPO_ROOT}/nova-proximity" "${PIP_LOG_ARGS[@]}" || \
+    "${VENV_PIP}" install -e "${REPO_ROOT}/nova-proximity" "${PIP_LOG_ARGS[@]}" "${PIP_RESOLVE_ARGS[@]}" || \
         warn "nova-proximity 源码安装失败（无 setup.py/pyproject.toml），已跳过"
 fi
 
@@ -374,6 +426,12 @@ PYEOF
 
 ok "requirements.lock 已生成：${LOCK_FILE}"
 
+if [[ "${BUILD_TORCH_PROFILE}" == "cpu" ]]; then
+    log "校验 requirements.lock 未混入 GPU 依赖 ..."
+    check_lock_for_gpu_packages "${LOCK_FILE}"
+    ok "requirements.lock 保持 CPU-only"
+fi
+
 # ────────────────────────────────────────────────────────────────────────────
 # 11. 下载第三方依赖 wheel 到 wheelhouse
 #     本地包（llm-guard 等）已在步骤 9 构建并放入 wheelhouse，从下载清单中排除，
@@ -392,6 +450,7 @@ log "下载第三方依赖（第一轮：manylinux2014_x86_64 binary wheel）...
     --implementation cp \
     --abi cp311 \
     --only-binary :all: \
+    "${PIP_RESOLVE_ARGS[@]}" \
     "${PIP_LOG_ARGS[@]}" \
     2>/dev/null \
     || true  # pure-python 包没有 binary wheel 属正常，第二轮补充
@@ -400,10 +459,17 @@ log "下载第三方依赖（第二轮：pure-python / any-platform 补充）...
 "${VENV_PIP}" download \
     --dest "${WHEELHOUSE_DIR}" \
     --requirement "${BUILD_DIR}/requirements-download.lock" \
+    "${PIP_RESOLVE_ARGS[@]}" \
     "${PIP_LOG_ARGS[@]}" \
     || die "第三方依赖下载失败，请检查网络或 PyPI 可访问性（查看上方 pip 错误信息）"
 
 ok "依赖下载完成：$(ls "${WHEELHOUSE_DIR}" | wc -l) 个文件"
+
+if [[ "${BUILD_TORCH_PROFILE}" == "cpu" ]]; then
+    log "校验 wheelhouse 未混入 GPU 相关产物 ..."
+    check_wheelhouse_for_gpu_packages "${WHEELHOUSE_DIR}"
+    ok "wheelhouse 保持 CPU-only"
+fi
 
 # ────────────────────────────────────────────────────────────────────────────
 # 12. 校验 wheelhouse 完整性（fail-fast，确保不产出 broken bundle）
