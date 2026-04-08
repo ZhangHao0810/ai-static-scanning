@@ -1,0 +1,7 @@
+interface:
+  display_name: "项目文档驱动交付"
+  short_description: "按仓库文档驱动流程开展分析、规划、实现与复审"
+  default_prompt: "使用 $project-doc-driven-delivery 按本仓库的文档驱动流程先识别当前阶段和子阶段，再开展本轮任务。"
+
+policy:
+  allow_implicit_invocation: true
