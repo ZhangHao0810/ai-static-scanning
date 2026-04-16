@@ -47,6 +47,7 @@ router = APIRouter(tags=["v1-prompt"])
 
 _repo: ScanTaskRepository | None = None
 _get_adapter_fn = None  # main.py 注入的 get_adapter 函数
+_response_translator = None  # 响应翻译器（可选）
 
 
 def set_repository(repo: ScanTaskRepository) -> None:
@@ -58,6 +59,12 @@ def set_get_adapter(fn) -> None:
     """注入 main.py 的 get_adapter 函数，用于获取适配器实例。"""
     global _get_adapter_fn
     _get_adapter_fn = fn
+
+
+def set_response_translator(translator) -> None:
+    """注入响应翻译器（可选）。"""
+    global _response_translator
+    _response_translator = translator
 
 
 def _get_repo() -> ScanTaskRepository:
@@ -244,7 +251,7 @@ async def _run_scan(
     }
     scan_status = _STATUS_MAP[summary.result_semantics]
 
-    return ScanResult(
+    result = ScanResult(
         scan_id=scan_id,
         scan_type=ScanType.PROMPT,
         status=scan_status,
@@ -254,6 +261,15 @@ async def _run_scan(
         raw_results=raw_results if request.include_raw_results else None,
         warnings=[],
     )
+
+    # 翻译响应（如果启用）
+    if _response_translator is not None:
+        try:
+            result = await _response_translator.translate(result)
+        except Exception:
+            logger.exception("Response translation failed, returning original result")
+
+    return result
 
 
 # ── 引擎选择 ─────────────────────────────────────────

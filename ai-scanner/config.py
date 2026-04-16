@@ -61,3 +61,8 @@ API_AUTH_ENABLED: bool = os.getenv("API_AUTH_ENABLED", "false").lower() in ("tru
 API_KEYS: set[str] = {
     k.strip() for k in os.getenv("API_KEYS", "").split(",") if k.strip()
 }
+
+# --- 响应翻译配置 ---
+RESPONSE_TRANSLATION_ENABLED: bool = os.getenv("RESPONSE_TRANSLATION_ENABLED", "true").lower() in ("true", "1", "yes")
+RESPONSE_TRANSLATION_TARGET_LANG: str = os.getenv("RESPONSE_TRANSLATION_TARGET_LANG", "zh")
+RESPONSE_TRANSLATION_ENABLE_METADATA: bool = os.getenv("RESPONSE_TRANSLATION_ENABLE_METADATA", "false").lower() in ("true", "1", "yes")

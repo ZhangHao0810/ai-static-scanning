@@ -783,3 +783,218 @@ class TestRawResultsAndOptions:
             assert "timed out" in engines2["llm_guard"]["error"].lower()
 
         asyncio.get_event_loop().run_until_complete(_run())
+
+
+# ── 翻译集成测试 ──────────────────────────────────────
+
+
+class TestTranslationIntegration:
+    """测试翻译功能集成到路由后的行为。"""
+
+    def test_response_structure_unchanged_with_translator(self, app_and_repo):
+        """测试注入翻译器后，响应结构完全不变。"""
+        app, repo, adapters = app_and_repo
+
+        # 创建假翻译器
+        class FakeTranslator:
+            async def translate(self, scan_result):
+                # 模拟翻译：只改 title
+                for finding in scan_result.findings:
+                    if finding.title == "Risk detected":
+                        finding.title = "检测到风险"
+                return scan_result
+
+        # 注入假翻译器
+        from routers import v1_prompt
+        original_translator = v1_prompt._response_translator
+        v1_prompt._response_translator = FakeTranslator()
+
+        try:
+            async def _run():
+                _with_adapters(adapters, {
+                    "llm_guard": MockAdapter("llm_guard", result=ScannerResult(
+                        scanner_name="llm_guard",
+                        is_safe=False,
+                        findings=[
+                            LegacyFinding(
+                                severity=LegacySeverityLevel.HIGH,
+                                category="prompt_injection",
+                                title="Risk detected",
+                                description="Dangerous prompt",
+                                source_scanner="llm_guard",
+                            )
+                        ],
+                        duration_ms=10.0,
+                    )),
+                })
+
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    resp = await client.post("/v1/scans/prompt", json={
+                        "text": "test",
+                        "engines": ["llm_guard"],
+                    })
+
+                assert resp.status_code == 200
+                data = resp.json()
+
+                # 验证响应结构不变
+                assert "scan_id" in data
+                assert "scan_type" in data
+                assert "status" in data
+                assert "summary" in data
+                assert "findings" in data
+                assert "engine_results" in data
+
+                # 验证 findings 结构不变
+                assert len(data["findings"]) == 1
+                finding = data["findings"][0]
+                assert "engine" in finding
+                assert "category" in finding
+                assert "severity" in finding
+                assert "title" in finding
+                assert "description" in finding
+
+                # 验证 title 被翻译
+                assert finding["title"] == "检测到风险"
+
+                # 验证 category 不变
+                assert finding["category"] == "prompt_injection"
+
+                # 验证 description 保持原样（假翻译器只改 title）
+                assert finding["description"] == "Dangerous prompt"
+
+            asyncio.get_event_loop().run_until_complete(_run())
+
+        finally:
+            # 恢复原翻译器
+            v1_prompt._response_translator = original_translator
+
+    def test_category_matched_rule_snippet_never_translated(self, app_and_repo):
+        """测试 category、matched_rule、snippet 永远不被翻译。"""
+        app, repo, adapters = app_and_repo
+
+        # 创建一个会翻译所有文本的假 LLM 翻译器
+        class AggressiveLLMTranslator:
+            async def translate_batch(self, texts):
+                # 这个翻译器会把所有文本都翻译成中文（包括不该翻译的）
+                return {text: f"已翻译_{text}" for text in texts}
+
+        # 创建真实的 ResponseTranslator，但注入激进的 LLM 翻译器
+        from translation.response_translator import ResponseTranslator
+        from translation.field_selector import FieldSelector
+        from translation.value_guard import ValueGuard
+
+        aggressive_translator = ResponseTranslator(
+            llm_translator=AggressiveLLMTranslator(),
+            field_selector=FieldSelector(enable_metadata_fields=False),
+            value_guard=ValueGuard(),
+        )
+
+        from routers import v1_prompt
+        original_translator = v1_prompt._response_translator
+        v1_prompt._response_translator = aggressive_translator
+
+        try:
+            async def _run():
+                _with_adapters(adapters, {
+                    "llm_guard": MockAdapter("llm_guard", result=ScannerResult(
+                        scanner_name="llm_guard",
+                        is_safe=False,
+                        findings=[
+                            LegacyFinding(
+                                severity=LegacySeverityLevel.HIGH,
+                                category="prompt_injection",
+                                title="Risk detected",
+                                description="Dangerous prompt",
+                                rule_id="RULE_001",
+                                snippet="eval(user_input)",
+                                source_scanner="llm_guard",
+                            )
+                        ],
+                        duration_ms=10.0,
+                    )),
+                })
+
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    resp = await client.post("/v1/scans/prompt", json={
+                        "text": "test",
+                        "engines": ["llm_guard"],
+                    })
+
+                assert resp.status_code == 200
+                data = resp.json()
+
+                finding = data["findings"][0]
+
+                # 验证受保护字段完全不变（字段选择器和值保护器阻止了翻译）
+                assert finding["category"] == "prompt_injection"
+                assert finding["evidence"]["matched_rule"] == "RULE_001"
+                assert finding["evidence"]["snippet"] == "eval(user_input)"
+
+                # 验证可翻译字段被翻译（证明翻译器确实执行了）
+                assert finding["title"] == "已翻译_Risk detected"
+                assert finding["description"] == "已翻译_Dangerous prompt"
+
+            asyncio.get_event_loop().run_until_complete(_run())
+
+        finally:
+            v1_prompt._response_translator = original_translator
+
+    def test_raw_results_never_translated(self, app_and_repo):
+        """测试 raw_results 永远不被翻译。"""
+        app, repo, adapters = app_and_repo
+
+        class FakeTranslator:
+            async def translate(self, scan_result):
+                # 翻译 findings
+                for finding in scan_result.findings:
+                    finding.title = "已翻译"
+                return scan_result
+
+        from routers import v1_prompt
+        original_translator = v1_prompt._response_translator
+        v1_prompt._response_translator = FakeTranslator()
+
+        try:
+            async def _run():
+                _with_adapters(adapters, {
+                    "llm_guard": MockAdapter("llm_guard", result=ScannerResult(
+                        scanner_name="llm_guard",
+                        is_safe=False,
+                        findings=[
+                            LegacyFinding(
+                                severity=LegacySeverityLevel.HIGH,
+                                category="test",
+                                title="Original Title",
+                                description="Original Description",
+                                source_scanner="llm_guard",
+                            )
+                        ],
+                        duration_ms=10.0,
+                    )),
+                })
+
+                async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                    resp = await client.post("/v1/scans/prompt", json={
+                        "text": "test",
+                        "engines": ["llm_guard"],
+                        "include_raw_results": True,
+                    })
+
+                assert resp.status_code == 200
+                data = resp.json()
+
+                # findings 中的 title 被翻译
+                assert data["findings"][0]["title"] == "已翻译"
+
+                # raw_results 中的原始数据不变
+                assert "raw_results" in data
+                assert "llm_guard" in data["raw_results"]
+                raw_finding = data["raw_results"]["llm_guard"]["findings"][0]
+                assert raw_finding["title"] == "Original Title"
+
+            asyncio.get_event_loop().run_until_complete(_run())
+
+        finally:
+            v1_prompt._response_translator = original_translator
+
