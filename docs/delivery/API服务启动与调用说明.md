@@ -110,6 +110,7 @@ API_KEYS=
 可选配置：
 - `LLM_API_KEY`
 - `LLM_BASE_URL`
+- `LLM_API_VERSION`
 - `LLM_MODEL`
 - `LLM_EVALUATOR`
 - `AI_DEFENSE_API_KEY`
@@ -117,6 +118,21 @@ API_KEYS=
 - `NOVA_MCP_RULES`
 
 这些主要影响 `nova` 或 Cisco 相关引擎能力，不影响 API 服务骨架本身。
+
+如果要启用大模型分析，建议至少补齐：
+
+```env
+LLM_API_KEY=<your-llm-token>
+LLM_BASE_URL=https://your-llm-gateway
+LLM_API_VERSION=
+LLM_MODEL=claude-sonnet-4
+LLM_EVALUATOR=anthropic
+```
+
+说明：
+- `LLM_EVALUATOR` 主要影响 `nova` 路径，使用 Claude 时通常应设为 `anthropic`
+- `LLM_MODEL` 会同时透传给 `skill_scanner` / `mcp_scanner` 路径
+- `LLM_API_VERSION` 仅在 Azure 或部分网关要求版本号时需要填写
 
 ## 4. 启动方式
 
@@ -243,8 +259,12 @@ curl -X POST "http://localhost:8080/v1/scans/skills" \
 可选的 `engine_options` 需要传 JSON 字符串，例如：
 
 ```bash
--F "engine_options={\"skill_scanner\": {\"use_llm\": false}, \"nova\": {\"recursive\": true}}"
+-F "engine_options={\"skill_scanner\": {\"use_llm\": true}, \"nova\": {\"recursive\": true}}"
 ```
+
+说明：
+- `skill_scanner.use_llm=true` 时，服务会启用 skill-scanner 的 LLM analyzer
+- 未配置 `LLM_API_KEY` 时，该开关不会获得真正的大模型语义分析能力
 
 成功响应示例：
 
@@ -279,6 +299,23 @@ curl -X POST "http://localhost:8080/v1/scans/mcp" \
     },
     "include_raw_results": false
   }'
+```
+
+说明：
+- 当服务已配置 `LLM_API_KEY` 且未显式指定 `mcp_scanner.analyzers` 时，默认会启用 `yara + llm`
+- 如需显式指定，可传：
+
+```json
+{
+  "target_mode": "remote",
+  "server_url": "https://example.com/mcp",
+  "engines": ["mcp_scanner"],
+  "engine_options": {
+    "mcp_scanner": {
+      "analyzers": ["yara", "llm", "behavioral"]
+    }
+  }
+}
 ```
 
 如需 API Key 模式，可改为：

@@ -730,6 +730,25 @@ class TestURLSecurity:
         asyncio.get_event_loop().run_until_complete(_run())
 
     @pytest.mark.full_regression
+    def test_benchmark_proxy_dns_is_allowed_when_opted_in(self):
+        """显式开启开关时，198.18.0.0/15 的 benchmark 代理 DNS 可通过。"""
+        adapter = MockAdapter("cisco_mcp")
+        app, _ = _make_app({"cisco_mcp": adapter})
+
+        async def _run():
+            mock_addrinfo = [(2, 1, 6, "", ("198.18.0.97", None))]
+            with patch.dict("os.environ", {"URL_SECURITY_ALLOW_BENCHMARK_DNS": "true"}):
+                with patch("url_security.socket.getaddrinfo", return_value=mock_addrinfo):
+                    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                        resp = await client.post(
+                            "/v1/scans/mcp",
+                            json={"target_mode": "remote", "server_url": "https://public-mcp.example/mcp"},
+                        )
+                        assert resp.status_code == 202
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    @pytest.mark.full_regression
     def test_dns_resolution_failure_returns_invalid_url(self):
         """DNS 解析失败 -> fail-closed, 返回 400 INVALID_URL"""
         import socket as _socket
@@ -1063,13 +1082,14 @@ class TestEngineOptions:
                         "server_url": _PUBLIC_URL,
                         "engines": ["mcp_scanner"],
                         "engine_options": {
-                            "mcp_scanner": {"analyzers": ["tool_analyzer", "prompt_analyzer"]}
+                            "mcp_scanner": {"analyzers": ["llm", "behavioral"]}
                         },
                     },
                 )
                 assert resp.status_code == 202
                 scan_id = resp.json()["scan_id"]
                 await _poll_until_done(client, scan_id)
+                assert capturing.captured_kwargs.get("analyzers") == ["llm", "behavioral"]
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -1129,7 +1149,23 @@ class TestEngineOptions:
 
     def test_include_raw_results_returns_raw_data(self):
         """include_raw_results=true -> 结果中包含 raw_results"""
-        adapter = MockAdapter("cisco_mcp")
+        result = ScannerResult(
+            scanner_name="cisco_mcp",
+            is_safe=True,
+            findings=[],
+            duration_ms=10.0,
+            metadata={
+                "raw_result": {
+                    "transport_types": ["streamable_http"],
+                    "endpoints": [{"url": "https://example.com/mcp", "type": "streamable_http"}],
+                    "tools": [{"name": "echo_text"}],
+                    "prompts": [{"name": "summarize_input"}],
+                    "resources": [{"uri": "demo://server-info"}],
+                    "errors": [],
+                }
+            },
+        )
+        adapter = MockAdapter("cisco_mcp", result=result)
         app, _ = _make_app({"cisco_mcp": adapter})
 
         async def _run():
@@ -1150,6 +1186,7 @@ class TestEngineOptions:
                 data = result_resp.json()
                 assert data.get("raw_results") is not None
                 assert "mcp_scanner" in data["raw_results"]
+                assert data["raw_results"]["mcp_scanner"]["metadata"]["raw_result"]["tools"][0]["name"] == "echo_text"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -1175,6 +1212,55 @@ class TestEngineOptions:
                 result_resp = await client.get(f"/v1/scans/{scan_id}/result")
                 data = result_resp.json()
                 assert data.get("raw_results") is None
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_engine_results_include_mcp_inventory_summary(self):
+        """MCP inventory 摘要应出现在 engine_results[].metadata.inventory 中。"""
+        result = ScannerResult(
+            scanner_name="nova",
+            is_safe=True,
+            findings=[],
+            duration_ms=12.0,
+            metadata={
+                "raw_result": {
+                    "transport_types": ["streamable_http"],
+                    "endpoints": [{"url": "https://example.com/mcp", "type": "streamable_http"}],
+                    "tools": [{"name": "echo_text"}, {"name": "add_numbers"}],
+                    "prompts": [{"name": "summarize_input"}],
+                    "resources": [{"uri": "demo://server-info"}],
+                    "errors": [],
+                }
+            },
+        )
+        adapter = MockAdapter("nova", result=result)
+        app, _ = _make_app({"nova": adapter})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/mcp",
+                    json={
+                        "target_mode": "remote",
+                        "server_url": _PUBLIC_URL,
+                        "engines": ["nova"],
+                    },
+                )
+                scan_id = resp.json()["scan_id"]
+                await _poll_until_done(client, scan_id)
+
+                result_resp = await client.get(f"/v1/scans/{scan_id}/result")
+                data = result_resp.json()
+                nova_result = next(r for r in data["engine_results"] if r["engine"] == "nova")
+                inventory = nova_result["metadata"]["inventory"]
+                assert inventory["transport_types"] == ["streamable_http"]
+                assert inventory["endpoint_count"] == 1
+                assert inventory["tool_count"] == 2
+                assert inventory["prompt_count"] == 1
+                assert inventory["resource_count"] == 1
+                assert inventory["tool_names"] == ["echo_text", "add_numbers"]
+                assert inventory["prompt_names"] == ["summarize_input"]
+                assert inventory["resource_uris"] == ["demo://server-info"]
 
         asyncio.get_event_loop().run_until_complete(_run())
 

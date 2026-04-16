@@ -126,6 +126,7 @@ class EngineResult(BaseModel):
     findings_count: int = 0
     error: Optional[str] = None
     warnings: list[str] = []
+    metadata: Optional[dict[str, Any]] = None
 
 
 class ScanSummary(BaseModel):

@@ -43,6 +43,7 @@ vi config/service.env
 | `API_KEYS` | 空 | API Key 列表（逗号分隔） |
 | `LLM_API_KEY` | 空 | LLM 接入 Key（nova 引擎使用） |
 | `LLM_BASE_URL` | 空 | LLM 接入地址（内网时填内网地址） |
+| `LLM_API_VERSION` | 空 | Azure / 部分网关需要的 API 版本 |
 
 ---
 

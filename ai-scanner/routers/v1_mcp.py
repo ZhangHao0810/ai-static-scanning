@@ -100,6 +100,50 @@ _SEVERITY_MAP: dict[str, SeverityLevel] = {
 # ── legacy -> v1 转换 ────────────────────────────────
 
 
+def _summarize_inventory(raw_result: dict[str, Any]) -> dict[str, Any]:
+    """从底层 MCP 扫描结果提取轻量 inventory 摘要。"""
+    tools = raw_result.get("tools") or []
+    prompts = raw_result.get("prompts") or []
+    resources = raw_result.get("resources") or []
+    endpoints = raw_result.get("endpoints") or []
+    transport_types = raw_result.get("transport_types") or []
+
+    return {
+        "transport_types": transport_types,
+        "endpoint_count": len(endpoints),
+        "tool_count": len(tools),
+        "prompt_count": len(prompts),
+        "resource_count": len(resources),
+        "tool_names": [
+            item.get("name")
+            for item in tools
+            if isinstance(item, dict) and item.get("name")
+        ][:10],
+        "prompt_names": [
+            item.get("name")
+            for item in prompts
+            if isinstance(item, dict) and item.get("name")
+        ][:10],
+        "resource_uris": [
+            item.get("uri")
+            for item in resources
+            if isinstance(item, dict) and item.get("uri")
+        ][:10],
+    }
+
+
+def _build_engine_metadata(legacy_result: ScannerResult) -> dict[str, Any] | None:
+    """从 legacy ScannerResult 提取 v1 EngineResult metadata。"""
+    if not legacy_result.metadata:
+        return None
+
+    metadata = dict(legacy_result.metadata)
+    raw_result = metadata.get("raw_result")
+    if isinstance(raw_result, dict):
+        metadata["inventory"] = _summarize_inventory(raw_result)
+    return metadata or None
+
+
 def convert_scanner_result(
     engine_name: str,
     legacy_result: ScannerResult,
@@ -152,6 +196,7 @@ def convert_scanner_result(
         duration_ms=legacy_result.duration_ms,
         findings_count=len(findings),
         error=legacy_result.error,
+        metadata=_build_engine_metadata(legacy_result),
     )
 
     return findings, engine_result

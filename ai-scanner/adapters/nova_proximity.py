@@ -1,6 +1,8 @@
 """Nova Proximity 适配器 —— 封装 MCP/Skills/Prompt 三种扫描。"""
 import asyncio
+import os
 import time
+from contextlib import contextmanager
 from typing import Any
 
 from adapters.base import BaseScannerAdapter
@@ -26,6 +28,38 @@ class NovaProximityAdapter(BaseScannerAdapter):
     def is_available(self) -> bool:
         return self._available
 
+    @contextmanager
+    def _sdk_env(self):
+        """临时注入底层 SDK 需要的环境变量。"""
+        updates: dict[str, str] = {}
+        evaluator = config.LLM_EVALUATOR.lower()
+
+        if config.LLM_API_KEY:
+            if evaluator == "anthropic":
+                updates["ANTHROPIC_API_KEY"] = config.LLM_API_KEY
+            else:
+                updates["OPENAI_API_KEY"] = config.LLM_API_KEY
+
+        if config.LLM_BASE_URL:
+            if evaluator == "anthropic":
+                updates["ANTHROPIC_BASE_URL"] = config.LLM_BASE_URL
+            else:
+                updates["OPENAI_BASE_URL"] = config.LLM_BASE_URL
+
+        if config.LLM_API_VERSION and evaluator == "azure":
+            updates["OPENAI_API_VERSION"] = config.LLM_API_VERSION
+
+        original = {key: os.environ.get(key) for key in updates}
+        try:
+            os.environ.update(updates)
+            yield
+        finally:
+            for key, value in original.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
     # ── Prompt 扫描（通过 NovaEvaluator）──
 
     def _scan_prompt_sync(self, text: str) -> ScannerResult:
@@ -44,13 +78,14 @@ class NovaProximityAdapter(BaseScannerAdapter):
             )
 
         try:
-            evaluator = NovaEvaluator(
-                rule_file_path=config.NOVA_SKILL_RULES,
-                evaluator_type=config.LLM_EVALUATOR,
-                model=config.LLM_MODEL,
-                api_key=config.LLM_API_KEY,
-            )
-            result = evaluator.evaluate_prompt(text)
+            with self._sdk_env():
+                evaluator = NovaEvaluator(
+                    rule_file_path=config.NOVA_SKILL_RULES,
+                    evaluator_type=config.LLM_EVALUATOR,
+                    model=config.LLM_MODEL,
+                    api_key=config.LLM_API_KEY,
+                )
+                result = evaluator.evaluate_prompt(text)
         except Exception as e:
             return ScannerResult(
                 scanner_name=self.name,

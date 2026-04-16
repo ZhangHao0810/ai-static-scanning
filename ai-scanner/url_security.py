@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import ipaddress
+import os
 import socket
 from urllib.parse import urlparse
 
@@ -39,6 +40,22 @@ def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
         or ip.is_reserved
         or ip.is_multicast
         or ip.is_unspecified
+    )
+
+
+def _is_benchmark_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """判断是否命中 RFC 2544 benchmark 网段（198.18.0.0/15）。"""
+    if ip.version != 4:
+        return False
+    return ip in ipaddress.ip_network("198.18.0.0/15")
+
+
+def _allow_benchmark_dns() -> bool:
+    """仅在显式开启时，允许域名解析到 benchmark 网段的代理地址。"""
+    return os.getenv("URL_SECURITY_ALLOW_BENCHMARK_DNS", "false").lower() in (
+        "true",
+        "1",
+        "yes",
     )
 
 
@@ -113,6 +130,7 @@ def check_url(url: str) -> str:
             f"Hostname {hostname!r} could not be resolved; URL is unreachable or invalid.",
         )
 
+    resolved_ips: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
     for addrinfo in addrinfos:
         # addrinfo 结构: (family, type, proto, canonname, sockaddr)
         # sockaddr: (address, port) for IPv4, (address, port, flow, scope) for IPv6
@@ -121,10 +139,19 @@ def check_url(url: str) -> str:
             ip_obj = ipaddress.ip_address(raw_addr)
         except ValueError:
             continue
+        resolved_ips.append(ip_obj)
+
+    # 某些带安全代理/透明代理的运行环境会将公网域名统一解析到
+    # 198.18.0.0/15（benchmark 网段）上的代理入口。默认仍保持阻断；
+    # 仅在显式开启开关时，允许这类“域名 -> benchmark 代理地址”的解析结果。
+    if resolved_ips and _allow_benchmark_dns() and all(_is_benchmark_ip(ip) for ip in resolved_ips):
+        return url
+
+    for ip_obj in resolved_ips:
         if _is_blocked_ip(ip_obj):
             raise URLSecurityError(
                 "SSRF_BLOCKED",
-                f"Domain {hostname!r} resolves to a private/reserved address ({raw_addr}), access blocked to prevent SSRF.",
+                f"Domain {hostname!r} resolves to a private/reserved address ({ip_obj}), access blocked to prevent SSRF.",
             )
 
     return url

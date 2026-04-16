@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import sys
 import os
+from enum import Enum
 from typing import Any
 from unittest.mock import MagicMock, AsyncMock, patch
 
@@ -50,15 +51,10 @@ class _StubScanner:
         return [_StubScanResult()]
 
 
-class _StubAnalyzerEnum:
-    YARA = "YARA"
-
-    def __init__(self, val):
-        self.value = val
-
-    @classmethod
-    def __call__(cls, val):
-        return cls(val)
+class _StubAnalyzerEnum(str, Enum):
+    YARA = "yara"
+    LLM = "llm"
+    BEHAVIORAL = "behavioral"
 
 
 def _make_stub_modules(stub_scanner: _StubScanner):
@@ -325,3 +321,62 @@ class TestCiscoMCPAdapterHttpHeadersContract:
         headers = adapter._build_auth_headers(remote_auth)
         assert headers["Authorization"] == "Bearer tok"
         assert headers["X-Org-Id"] == "org-1"
+
+    @pytest.mark.full_regression
+    def test_default_analyzers_enable_llm_when_llm_configured(self):
+        """已配置 LLM 时，默认分析器应为 YARA + LLM。"""
+        adapter, stub, mcpscanner_mod, core_models_mod = self._make_adapter_with_stub()
+
+        async def _run_inner():
+            with patch("adapters.cisco_mcp_scanner.config.LLM_API_KEY", "test-llm-key"), patch(
+                "adapters.cisco_mcp_scanner.config.LLM_MODEL", "claude-test"
+            ), patch(
+                "adapters.cisco_mcp_scanner.config.LLM_BASE_URL", "https://llm.gateway"
+            ), patch(
+                "adapters.cisco_mcp_scanner.config.LLM_API_VERSION", "2025-01-01"
+            ), patch.dict(
+                "sys.modules",
+                {
+                    "mcpscanner": mcpscanner_mod,
+                    "mcpscanner.core": MagicMock(),
+                    "mcpscanner.core.models": core_models_mod,
+                },
+            ):
+                return await adapter._scan_remote(server_url="http://8.8.8.8:9090")
+
+        _run(_run_inner())
+
+        assert stub.tools_kwargs["analyzers"] == [
+            _StubAnalyzerEnum.YARA,
+            _StubAnalyzerEnum.LLM,
+        ]
+        assert mcpscanner_mod.Config.call_args.kwargs["llm_provider_api_key"] == "test-llm-key"
+        assert mcpscanner_mod.Config.call_args.kwargs["llm_model"] == "claude-test"
+        assert mcpscanner_mod.Config.call_args.kwargs["llm_base_url"] == "https://llm.gateway"
+        assert mcpscanner_mod.Config.call_args.kwargs["llm_api_version"] == "2025-01-01"
+
+    @pytest.mark.full_regression
+    def test_explicit_analyzers_use_lowercase_values(self):
+        """显式 analyzers=['llm','behavioral'] 应正确映射到底层枚举。"""
+        adapter, stub, mcpscanner_mod, core_models_mod = self._make_adapter_with_stub()
+
+        async def _run_inner():
+            with patch.dict(
+                "sys.modules",
+                {
+                    "mcpscanner": mcpscanner_mod,
+                    "mcpscanner.core": MagicMock(),
+                    "mcpscanner.core.models": core_models_mod,
+                },
+            ):
+                return await adapter._scan_remote(
+                    server_url="http://8.8.8.8:9090",
+                    analyzers=["llm", "behavioral"],
+                )
+
+        _run(_run_inner())
+
+        assert stub.tools_kwargs["analyzers"] == [
+            _StubAnalyzerEnum.LLM,
+            _StubAnalyzerEnum.BEHAVIORAL,
+        ]

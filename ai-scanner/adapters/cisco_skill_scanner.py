@@ -26,22 +26,25 @@ class CiscoSkillScannerAdapter(BaseScannerAdapter):
 
     def _scan_sync(self, skill_path: str, use_llm: bool = False) -> ScannerResult:
         from skill_scanner import SkillScanner
-        from skill_scanner.core.analyzers.static import StaticAnalyzer
+        from skill_scanner.core.analyzer_factory import build_analyzers
+        from skill_scanner.core.scan_policy import ScanPolicy
 
         start = time.time()
         findings: list[UnifiedFinding] = []
 
         try:
-            analyzers = [StaticAnalyzer()]
+            policy = ScanPolicy.default()
+            analyzers = build_analyzers(
+                policy,
+                use_behavioral=use_llm,
+                use_llm=use_llm,
+                llm_model=config.LLM_MODEL or None,
+                llm_api_key=config.LLM_API_KEY or None,
+                llm_base_url=config.LLM_BASE_URL or None,
+                llm_api_version=config.LLM_API_VERSION or None,
+            )
 
-            if use_llm and config.LLM_API_KEY:
-                try:
-                    from skill_scanner.core.analyzers.behavioral import BehavioralAnalyzer
-                    analyzers.append(BehavioralAnalyzer())
-                except ImportError:
-                    pass
-
-            scanner = SkillScanner(analyzers=analyzers)
+            scanner = SkillScanner(analyzers=analyzers, policy=policy)
             result = scanner.scan_skill(skill_path)
         except Exception as e:
             return ScannerResult(

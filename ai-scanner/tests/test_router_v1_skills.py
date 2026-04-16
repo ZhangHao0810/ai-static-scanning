@@ -1273,6 +1273,40 @@ class TestSkillRootResolution:
 
         asyncio.get_event_loop().run_until_complete(_run())
 
+    def test_route_passes_use_llm_to_skill_scanner_adapter(self, app_and_repo):
+        """engine_options.skill_scanner.use_llm=true 时，应透传给内部适配器。"""
+        app, repo, adapters = app_and_repo
+
+        class KwargsCapturingAdapter(MockAdapter):
+            def __init__(self):
+                super().__init__("cisco_skill")
+                self.captured_kwargs: dict[str, object] = {}
+
+            async def scan(self, **kwargs):
+                self.captured_kwargs = kwargs
+                return await super().scan(**kwargs)
+
+        capturing = KwargsCapturingAdapter()
+        _with_adapters(adapters, {"cisco_skill": capturing})
+
+        async def _run():
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/v1/scans/skills",
+                    files={"file": ("skills.zip", _valid_zip_file(), "application/zip")},
+                    data={
+                        "engines": "skill_scanner",
+                        "engine_options": '{"skill_scanner": {"use_llm": true}}',
+                    },
+                )
+                assert resp.status_code == 202
+                scan_id = resp.json()["scan_id"]
+                await _poll_until_done(client, scan_id)
+
+            assert capturing.captured_kwargs.get("use_llm") is True
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
     def test_route_fails_when_no_skill_md_in_zip(self, app_and_repo):
         """上传不含 SKILL.md 的 ZIP -> 任务失败，result.warnings 含可读原因（提及 SKILL.md）。"""
         app, repo, adapters = app_and_repo

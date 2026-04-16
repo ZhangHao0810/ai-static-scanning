@@ -1,5 +1,6 @@
 """Cisco MCP Scanner 适配器。"""
 import time
+from contextlib import suppress
 from typing import Any
 
 from adapters.base import BaseScannerAdapter
@@ -30,11 +31,41 @@ class CiscoMCPScannerAdapter(BaseScannerAdapter):
             kwargs["llm_provider_api_key"] = config.LLM_API_KEY
         if config.LLM_MODEL:
             kwargs["llm_model"] = config.LLM_MODEL
+        if config.LLM_BASE_URL:
+            kwargs["llm_base_url"] = config.LLM_BASE_URL
+        if config.LLM_API_VERSION:
+            kwargs["llm_api_version"] = config.LLM_API_VERSION
         if config.AI_DEFENSE_API_KEY:
             kwargs["api_key"] = config.AI_DEFENSE_API_KEY
         if config.AI_DEFENSE_ENDPOINT:
             kwargs["endpoint_url"] = config.AI_DEFENSE_ENDPOINT
         return MCPConfig(**kwargs)
+
+    def _resolve_analyzers(self, analyzers: list[str] | None, analyzer_enum_cls) -> list[Any]:
+        """解析底层 mcp-scanner 分析器列表。
+
+        - 显式传入时：按用户指定解析，忽略无效值
+        - 未传入时：默认启用 YARA；若已配置 LLM，再额外启用 LLM
+        """
+        analyzer_enums: list[Any] = []
+
+        if analyzers:
+            for name in analyzers:
+                if not isinstance(name, str):
+                    continue
+                with suppress(ValueError):
+                    analyzer_enums.append(analyzer_enum_cls(name.lower()))
+        else:
+            analyzer_enums.append(analyzer_enum_cls.YARA)
+            if config.LLM_API_KEY:
+                with suppress(AttributeError):
+                    analyzer_enums.append(analyzer_enum_cls.LLM)
+
+        deduped: list[Any] = []
+        for analyzer in analyzer_enums:
+            if analyzer not in deduped:
+                deduped.append(analyzer)
+        return deduped
 
     def _build_auth_headers(self, remote_auth: Any) -> dict[str, str]:
         """从 MCPRemoteAuthRequest 对象构造 HTTP 鉴权头字典。
@@ -80,15 +111,7 @@ class CiscoMCPScannerAdapter(BaseScannerAdapter):
             scanner = Scanner(self._build_config())
 
             # 确定使用的分析器
-            analyzer_enums = []
-            if analyzers:
-                for name in analyzers:
-                    try:
-                        analyzer_enums.append(AnalyzerEnum(name.upper()))
-                    except ValueError:
-                        pass
-            if not analyzer_enums:
-                analyzer_enums = [AnalyzerEnum.YARA]
+            analyzer_enums = self._resolve_analyzers(analyzers, AnalyzerEnum)
 
             all_results = []
             if scan_tools:

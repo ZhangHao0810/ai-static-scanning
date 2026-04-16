@@ -125,6 +125,9 @@ vi config/service.env
 | `API_KEYS` | 空 | API Key 列表（逗号分隔）|
 | `LLM_API_KEY` | 空 | LLM 接入 Key（nova 引擎使用）|
 | `LLM_BASE_URL` | 空 | LLM 接入地址（填写内网 LLM 地址）|
+| `LLM_API_VERSION` | 空 | Azure / 部分网关需要的 API 版本 |
+| `LLM_MODEL` | `gpt-4o-mini` | 共享 LLM 模型名（skills / mcp / nova 共用） |
+| `LLM_EVALUATOR` | `openai` | nova 使用的 evaluator 类型；Claude 常用 `anthropic` |
 
 ### 修改服务端口
 

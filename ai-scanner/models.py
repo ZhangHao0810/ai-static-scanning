@@ -54,6 +54,7 @@ class ScannerResult(BaseModel):
     findings: list[UnifiedFinding] = []
     duration_ms: float = 0.0
     error: Optional[str] = None
+    metadata: dict[str, Any] = {}
 
 
 class ScanResult(BaseModel):

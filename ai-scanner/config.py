@@ -16,8 +16,12 @@ _BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # --- 共享 LLM 配置 ---
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "")
+LLM_API_VERSION = os.getenv("LLM_API_VERSION", "")
 LLM_MODEL = os.getenv("LLM_MODEL", "gpt-4o-mini")
 LLM_EVALUATOR = os.getenv("LLM_EVALUATOR", "openai")
+URL_SECURITY_ALLOW_BENCHMARK_DNS = os.getenv(
+    "URL_SECURITY_ALLOW_BENCHMARK_DNS", "false"
+).lower() in ("true", "1", "yes")
 
 # --- Nova Proximity ---
 NOVA_PROXIMITY_DIR = os.getenv(
