@@ -28,7 +28,8 @@ class NovaEvaluator:
     """Nova rule evaluator for prompt security testing."""
     
     def __init__(self, rule_file_path: str, evaluator_type: str = "openai", 
-                 model: Optional[str] = None, api_key: Optional[str] = None):
+                 model: Optional[str] = None, api_key: Optional[str] = None,
+                 base_url: Optional[str] = None):
         """
         Initialize Nova evaluator.
         
@@ -37,6 +38,7 @@ class NovaEvaluator:
             evaluator_type: Type of evaluator ("openai", "groq", "anthropic", "azure", "ollama")
             model: Model to use (optional, defaults will be used)
             api_key: API key for the evaluator (optional, uses env vars)
+            base_url: Optional OpenAI-compatible base URL root or chat/completions endpoint
         """
         if not NOVA_AVAILABLE:
             raise ImportError("Nova library not available. Install nova-python package.")
@@ -45,6 +47,7 @@ class NovaEvaluator:
         self.evaluator_type = evaluator_type.lower()
         self.model = model
         self.api_key = api_key
+        self.base_url = base_url
         self.rules = []  # Changed to support multiple rules
         self.matchers = []  # Multiple matchers for multiple rules
         
@@ -121,6 +124,9 @@ class NovaEvaluator:
                     evaluator = OpenAIEvaluator(api_key=self.api_key, model=model)
                 else:
                     evaluator = OpenAIEvaluator(model=model)
+                resolved_base_url = self._resolve_openai_base_url()
+                if resolved_base_url:
+                    evaluator.base_url = resolved_base_url
             
             elif self.evaluator_type == "groq":
                 model = self.model or "llama-3.3-70b-versatile"
@@ -161,6 +167,21 @@ class NovaEvaluator:
                 'matcher': matcher,
                 'rule_name': getattr(rule, 'name', 'Unknown')
             })
+
+    def _resolve_openai_base_url(self) -> Optional[str]:
+        """Resolve OpenAI-compatible chat completions endpoint for custom gateways."""
+        raw_base_url = (
+            self.base_url
+            or os.environ.get("OPENAI_BASE_URL")
+            or os.environ.get("OPENAI_API_BASE")
+        )
+        if not raw_base_url:
+            return None
+
+        normalized = raw_base_url.rstrip("/")
+        if normalized.endswith("/chat/completions"):
+            return normalized
+        return f"{normalized}/chat/completions"
     
     def evaluate_prompt(self, prompt: str) -> Dict[str, Any]:
         """

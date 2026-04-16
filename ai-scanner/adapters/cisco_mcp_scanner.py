@@ -24,13 +24,25 @@ class CiscoMCPScannerAdapter(BaseScannerAdapter):
     def is_available(self) -> bool:
         return self._available
 
+    def _resolve_llm_model(self) -> str | None:
+        """为 LiteLLM 路径解析模型名。"""
+        model = config.LLM_MODEL or None
+        if not model:
+            return None
+        if "/" in model:
+            return model
+        if config.LLM_EVALUATOR.lower() == "openai" and config.LLM_BASE_URL:
+            return f"openai/{model}"
+        return model
+
     def _build_config(self):
         from mcpscanner import Config as MCPConfig
         kwargs = {}
         if config.LLM_API_KEY:
             kwargs["llm_provider_api_key"] = config.LLM_API_KEY
-        if config.LLM_MODEL:
-            kwargs["llm_model"] = config.LLM_MODEL
+        resolved_model = self._resolve_llm_model()
+        if resolved_model:
+            kwargs["llm_model"] = resolved_model
         if config.LLM_BASE_URL:
             kwargs["llm_base_url"] = config.LLM_BASE_URL
         if config.LLM_API_VERSION:

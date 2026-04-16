@@ -24,6 +24,17 @@ class CiscoSkillScannerAdapter(BaseScannerAdapter):
     def is_available(self) -> bool:
         return self._available
 
+    def _resolve_llm_model(self) -> str | None:
+        """为 LiteLLM 路径解析模型名。"""
+        model = config.LLM_MODEL or None
+        if not model:
+            return None
+        if "/" in model:
+            return model
+        if config.LLM_EVALUATOR.lower() == "openai" and config.LLM_BASE_URL:
+            return f"openai/{model}"
+        return model
+
     def _scan_sync(self, skill_path: str, use_llm: bool = False) -> ScannerResult:
         from skill_scanner import SkillScanner
         from skill_scanner.core.analyzer_factory import build_analyzers
@@ -38,7 +49,7 @@ class CiscoSkillScannerAdapter(BaseScannerAdapter):
                 policy,
                 use_behavioral=use_llm,
                 use_llm=use_llm,
-                llm_model=config.LLM_MODEL or None,
+                llm_model=self._resolve_llm_model(),
                 llm_api_key=config.LLM_API_KEY or None,
                 llm_base_url=config.LLM_BASE_URL or None,
                 llm_api_version=config.LLM_API_VERSION or None,

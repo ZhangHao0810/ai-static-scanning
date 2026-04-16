@@ -45,6 +45,7 @@ class NovaProximityAdapter(BaseScannerAdapter):
                 updates["ANTHROPIC_BASE_URL"] = config.LLM_BASE_URL
             else:
                 updates["OPENAI_BASE_URL"] = config.LLM_BASE_URL
+                updates["OPENAI_API_BASE"] = config.LLM_BASE_URL
 
         if config.LLM_API_VERSION and evaluator == "azure":
             updates["OPENAI_API_VERSION"] = config.LLM_API_VERSION
@@ -84,6 +85,7 @@ class NovaProximityAdapter(BaseScannerAdapter):
                     evaluator_type=config.LLM_EVALUATOR,
                     model=config.LLM_MODEL,
                     api_key=config.LLM_API_KEY,
+                    base_url=config.LLM_BASE_URL or None,
                 )
                 result = evaluator.evaluate_prompt(text)
         except Exception as e:

@@ -15,9 +15,9 @@ _BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # --- 共享 LLM 配置 ---
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
-LLM_BASE_URL = os.getenv("LLM_BASE_URL", "")
+LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://open.bigmodel.cn/api/paas/v4/")
 LLM_API_VERSION = os.getenv("LLM_API_VERSION", "")
-LLM_MODEL = os.getenv("LLM_MODEL", "gpt-4o-mini")
+LLM_MODEL = os.getenv("LLM_MODEL", "glm-4-flashx-250414")
 LLM_EVALUATOR = os.getenv("LLM_EVALUATOR", "openai")
 URL_SECURITY_ALLOW_BENCHMARK_DNS = os.getenv(
     "URL_SECURITY_ALLOW_BENCHMARK_DNS", "false"

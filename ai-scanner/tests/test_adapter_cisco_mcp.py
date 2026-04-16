@@ -329,7 +329,7 @@ class TestCiscoMCPAdapterHttpHeadersContract:
 
         async def _run_inner():
             with patch("adapters.cisco_mcp_scanner.config.LLM_API_KEY", "test-llm-key"), patch(
-                "adapters.cisco_mcp_scanner.config.LLM_MODEL", "claude-test"
+                "adapters.cisco_mcp_scanner.config.LLM_MODEL", "anthropic/claude-test"
             ), patch(
                 "adapters.cisco_mcp_scanner.config.LLM_BASE_URL", "https://llm.gateway"
             ), patch(
@@ -351,9 +351,40 @@ class TestCiscoMCPAdapterHttpHeadersContract:
             _StubAnalyzerEnum.LLM,
         ]
         assert mcpscanner_mod.Config.call_args.kwargs["llm_provider_api_key"] == "test-llm-key"
-        assert mcpscanner_mod.Config.call_args.kwargs["llm_model"] == "claude-test"
+        assert mcpscanner_mod.Config.call_args.kwargs["llm_model"] == "anthropic/claude-test"
         assert mcpscanner_mod.Config.call_args.kwargs["llm_base_url"] == "https://llm.gateway"
         assert mcpscanner_mod.Config.call_args.kwargs["llm_api_version"] == "2025-01-01"
+
+    @pytest.mark.full_regression
+    def test_openai_compatible_model_name_is_normalized_for_litellm(self):
+        """OpenAI 兼容网关 + 裸模型名时，应补成 openai/<model>。"""
+        adapter, stub, mcpscanner_mod, core_models_mod = self._make_adapter_with_stub()
+
+        async def _run_inner():
+            with patch("adapters.cisco_mcp_scanner.config.LLM_API_KEY", "test-llm-key"), patch(
+                "adapters.cisco_mcp_scanner.config.LLM_MODEL", "glm-4-flashx-250414"
+            ), patch(
+                "adapters.cisco_mcp_scanner.config.LLM_BASE_URL",
+                "https://open.bigmodel.cn/api/paas/v4/",
+            ), patch(
+                "adapters.cisco_mcp_scanner.config.LLM_EVALUATOR", "openai"
+            ), patch(
+                "adapters.cisco_mcp_scanner.config.LLM_API_VERSION", ""
+            ), patch.dict(
+                "sys.modules",
+                {
+                    "mcpscanner": mcpscanner_mod,
+                    "mcpscanner.core": MagicMock(),
+                    "mcpscanner.core.models": core_models_mod,
+                },
+            ):
+                return await adapter._scan_remote(server_url="http://8.8.8.8:9090")
+
+        _run(_run_inner())
+
+        assert mcpscanner_mod.Config.call_args.kwargs["llm_model"] == (
+            "openai/glm-4-flashx-250414"
+        )
 
     @pytest.mark.full_regression
     def test_explicit_analyzers_use_lowercase_values(self):

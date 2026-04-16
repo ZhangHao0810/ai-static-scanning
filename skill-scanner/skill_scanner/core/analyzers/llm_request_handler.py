@@ -212,7 +212,7 @@ class LLMRequestHandler:
                 # Works for: OpenAI, Anthropic Claude, Gemini (via LiteLLM), Bedrock, Vertex AI, Groq, Ollama, Databricks
                 if self.response_schema:
                     model_lower = self.provider_config.model.lower()
-                    unsupported_json_schema_providers = ["deepseek"]
+                    unsupported_json_schema_providers = ["deepseek", "glm-", "zhipu"]
                     if any(p in model_lower for p in unsupported_json_schema_providers):
                         request_params["response_format"] = {"type": "json_object"}
                     else:

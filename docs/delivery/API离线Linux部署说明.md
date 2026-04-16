@@ -123,11 +123,11 @@ vi config/service.env
 | `SCAN_TIMEOUT` | `300` | 单次扫描超时（秒）|
 | `API_AUTH_ENABLED` | `false` | 是否开启 API Key 鉴权 |
 | `API_KEYS` | 空 | API Key 列表（逗号分隔）|
-| `LLM_API_KEY` | 空 | LLM 接入 Key（nova 引擎使用）|
-| `LLM_BASE_URL` | 空 | LLM 接入地址（填写内网 LLM 地址）|
+| `LLM_API_KEY` | 空 | LLM 接入 Key（默认示例为智谱 GLM）|
+| `LLM_BASE_URL` | `https://open.bigmodel.cn/api/paas/v4/` | LLM 接入地址（默认示例为智谱 GLM OpenAI 兼容入口）|
 | `LLM_API_VERSION` | 空 | Azure / 部分网关需要的 API 版本 |
-| `LLM_MODEL` | `gpt-4o-mini` | 共享 LLM 模型名（skills / mcp / nova 共用） |
-| `LLM_EVALUATOR` | `openai` | nova 使用的 evaluator 类型；Claude 常用 `anthropic` |
+| `LLM_MODEL` | `glm-4-flashx-250414` | 共享 LLM 模型名（skills / mcp / nova 共用） |
+| `LLM_EVALUATOR` | `openai` | nova 使用的 evaluator 类型；智谱 GLM 这类 OpenAI 兼容网关应保持 `openai` |
 
 ### 修改服务端口
 

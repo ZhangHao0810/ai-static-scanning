@@ -123,14 +123,16 @@ API_KEYS=
 
 ```env
 LLM_API_KEY=<your-llm-token>
-LLM_BASE_URL=https://your-llm-gateway
+LLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4/
 LLM_API_VERSION=
-LLM_MODEL=claude-sonnet-4
-LLM_EVALUATOR=anthropic
+LLM_MODEL=glm-4-flashx-250414
+LLM_EVALUATOR=openai
 ```
 
 说明：
-- `LLM_EVALUATOR` 主要影响 `nova` 路径，使用 Claude 时通常应设为 `anthropic`
+- 当前项目默认示例已切到智谱 GLM，使用 OpenAI 兼容协议接入
+- `LLM_EVALUATOR` 主要影响 `nova` 路径；对智谱 GLM 这类 OpenAI 兼容网关，应设为 `openai`
+- `LLM_BASE_URL` 建议填写 OpenAI 兼容根路径；对 GLM 官方入口可直接使用 `https://open.bigmodel.cn/api/paas/v4/`
 - `LLM_MODEL` 会同时透传给 `skill_scanner` / `mcp_scanner` 路径
 - `LLM_API_VERSION` 仅在 Azure 或部分网关要求版本号时需要填写
 
